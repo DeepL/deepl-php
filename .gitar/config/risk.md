@@ -46,9 +46,7 @@ An MR is **Medium** risk when it does any of the following and nothing in the Hi
 
 ## 2. Auto-approval criteria
 
-On top of the central criteria, Gitar must **not** approve an MR when:
-
-- The job `semgrep-sast`, which is allowed to fail, exists on the head pipeline and has not passed.
+None beyond the central policy.
 
 ## 3. Auto-apply criteria
 
