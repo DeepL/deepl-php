@@ -26,8 +26,12 @@ An MR is **High** risk when it does any of the following:
 - Adds, removes or changes a runtime dependency or a PHP extension in `require` of `composer.json`.
 - Changes the package metadata or the published file set: `name` (`deepl/deepl-php`), `type`,
   `license` or `autoload` in `composer.json`, or the `export-ignore` lines in `.gitattributes`.
-- Changes the release configuration: `.releaserc.mjs`, `.bumpversion.toml` or
+- Cuts a release or changes how one is made: it updates the version numbers in the files that
+  `.bumpversion.toml` lists (`VERSION`, `src/DeepLClient.php`), moves the `[Unreleased]` section of
+  `CHANGELOG.md`, or changes `.releaserc.mjs`, `.bumpversion.toml` or
   `.github/workflows/release.yml`.
+- Changes `.auto-approve.yaml` or `renovate.json5`. They decide which merge requests
+  bots approve or merge without a review.
 - Changes a released section of `CHANGELOG.md` (any section below `## [Unreleased]`).
 - Adds an internal DeepL hostname, URL, chat channel or person's name to any file. The whole
   repository is mirrored to public GitHub.
@@ -38,8 +42,9 @@ An MR is **Medium** risk when it does any of the following and nothing in the Hi
 
 - Changes other logic in library source under `src/**`.
 - Adds or changes a dev dependency in `require-dev` of `composer.json`.
-- Changes the test or lint setup: `.gitlab-ci.yml`, `Dockerfile`, `phpunit.xml`, `phpcs.xml` or
-  `license_checker.sh`.
+- Changes the test or lint setup: `.gitlab-ci.yml`, `.github/workflows/**` other than
+  `release.yml`, `Dockerfile`, `phpunit.xml`, `phpcs.xml` or `license_checker.sh`, including a
+  removed, skipped or weakened check.
 - Removes or weakens existing tests under `tests/**`.
 - Changes AI agent instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/**`).
 - Changes more than 15 files or 500 lines outside `tests/**` and Markdown files.
