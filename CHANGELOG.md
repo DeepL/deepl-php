@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `deeplcom/deepl-php` receives no new versions; replace it in `composer.json`.
   The `DeepL\` namespace and the API are unchanged.
 
+### Fixed
+- The README links to the DeepL GitHub organization,
+  `github.com/DeepL`, instead of the former `github.com/DeepLcom`.
+
 ## [2.0.0] - 2026-11-24
 See [Upgrading to 2.0.0](upgrading_to_v2.md) for a guide to the breaking changes since 1.21.0.
 
