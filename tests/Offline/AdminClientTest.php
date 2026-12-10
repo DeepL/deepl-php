@@ -21,6 +21,7 @@ use DeepL\DeveloperKey;
 use DeepL\DeveloperKeyOptions;
 use DeepL\DeveloperKeyUsageLimitsOptions;
 use DeepL\InvalidContentException;
+use DeepL\LanguagePairUsageGroupBy;
 use DeepL\TranslatorOptions;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -183,6 +184,122 @@ class AdminClientTest extends OfflineTestCase
         $this->assertNull($report->usage[0]->breakdown->speechToSpeechMinutes);
     }
 
+    public function testGetLanguagePairUsageAnalyticsSendsOnlyTheDates(): void
+    {
+        $this->reply(['language_pair_usage_report' => []]);
+
+        $this->makeAdminClient()->getLanguagePairUsageAnalytics('2026-10-01', '2026-10-14');
+
+        $this->assertRequest(
+            'GET',
+            '/v2/admin/analytics/language-pairs',
+            0,
+            'start_date=2026-10-01&end_date=2026-10-14'
+        );
+    }
+
+    public function testGetLanguagePairUsageAnalyticsGroupedByKeyAndDay(): void
+    {
+        $this->reply(['language_pair_usage_report' => [
+            'group_by' => ['key'],
+            'aggregate_by' => 'day',
+            'start_date' => '2026-10-01T00:00:00',
+            'end_date' => '2026-10-14T00:00:00',
+            'next_page' => null,
+            'language_pair_usages' => [[
+                'source_language' => 'en',
+                'target_language' => 'ja',
+                'api_key' => '6909****92c8',
+                'api_key_label' => 'Production key',
+                'usage_date' => '2026-10-02T00:00:00Z',
+                'usage' => [
+                    'total_characters' => 120400,
+                    'text_translation_characters' => 100000,
+                    'document_translation_characters' => 20400,
+                    'text_improvement_characters' => 7,
+                    'speech_to_text_minutes' => 1.5,
+                    'speech_to_speech_minutes' => 2.5,
+                ],
+            ]],
+        ]]);
+
+        $report = $this->makeAdminClient()->getLanguagePairUsageAnalytics(
+            '2026-10-01',
+            '2026-10-14',
+            LanguagePairUsageGroupBy::KEY,
+            CustomTagUsageAggregateBy::DAY,
+            2
+        );
+
+        $this->assertRequest(
+            'GET',
+            '/v2/admin/analytics/language-pairs',
+            0,
+            'start_date=2026-10-01&end_date=2026-10-14&group_by=key&aggregate_by=day&page=2'
+        );
+        $this->assertSame(['key'], $report->groupBy);
+        $this->assertSame('day', $report->aggregateBy);
+        $this->assertEquals(new DateTime('2026-10-01', new DateTimeZone('UTC')), $report->startDate);
+        $this->assertEquals(new DateTime('2026-10-14', new DateTimeZone('UTC')), $report->endDate);
+        $this->assertNull($report->nextPage);
+        $this->assertCount(1, $report->languagePairUsages);
+        $item = $report->languagePairUsages[0];
+        $this->assertSame('en', $item->sourceLanguage);
+        $this->assertSame('ja', $item->targetLanguage);
+        $this->assertSame('6909****92c8', $item->apiKey);
+        $this->assertSame('Production key', $item->apiKeyLabel);
+        $this->assertEquals(new DateTime('2026-10-02', new DateTimeZone('UTC')), $item->usageDate);
+        $this->assertSame(120400, $item->usage->totalCharacters);
+        $this->assertSame(100000, $item->usage->textTranslationCharacters);
+        $this->assertSame(20400, $item->usage->documentTranslationCharacters);
+        $this->assertSame(7, $item->usage->textImprovementCharacters);
+        $this->assertSame(1.5, $item->usage->speechToTextMinutes);
+        $this->assertSame(2.5, $item->usage->speechToSpeechMinutes);
+    }
+
+    public function testGetLanguagePairUsageAnalyticsPeriodTotals(): void
+    {
+        $this->reply(['language_pair_usage_report' => [
+            'aggregate_by' => 'period',
+            'start_date' => '2026-10-01T00:00:00',
+            'end_date' => '2026-10-14T00:00:00',
+            'next_page' => null,
+            'language_pair_usages' => [[
+                'source_language' => 'en',
+                'target_language' => 'ja',
+                'usage' => [
+                    'total_characters' => 120650,
+                    'text_translation_characters' => 100250,
+                    'document_translation_characters' => 20400,
+                    'text_improvement_characters' => 0,
+                    'speech_to_text_minutes' => 0,
+                    'speech_to_speech_minutes' => 0,
+                ],
+            ]],
+        ]]);
+
+        $report = $this->makeAdminClient()->getLanguagePairUsageAnalytics('2026-10-01', '2026-10-14');
+
+        $this->assertSame([], $report->groupBy);
+        $this->assertSame('period', $report->aggregateBy);
+        $this->assertNull($report->nextPage);
+        $item = $report->languagePairUsages[0];
+        $this->assertNull($item->apiKey);
+        $this->assertNull($item->apiKeyLabel);
+        $this->assertNull($item->usageDate);
+        $this->assertSame(120650, $item->usage->totalCharacters);
+    }
+
+    public function testGetLanguagePairUsageAnalyticsParsesNextPage(): void
+    {
+        $this->reply(['language_pair_usage_report' => ['next_page' => 2]]);
+
+        $report = $this->makeAdminClient()->getLanguagePairUsageAnalytics('2026-10-01', '2026-10-14');
+
+        $this->assertSame(2, $report->nextPage);
+        $this->assertSame([], $report->languagePairUsages);
+    }
+
     /**
      * @dataProvider provideDateInputs
      * @param DateTimeInterface|string $input
@@ -216,7 +333,7 @@ class AdminClientTest extends OfflineTestCase
     public function testRejectsInvalidDatesBeforeSending($startDate, $endDate, string $message): void
     {
         $client = $this->makeAdminClient();
-        foreach (['getUsageAnalytics', 'getCustomTagUsageAnalytics'] as $method) {
+        foreach (['getUsageAnalytics', 'getCustomTagUsageAnalytics', 'getLanguagePairUsageAnalytics'] as $method) {
             try {
                 $client->$method($startDate, $endDate);
                 $this->fail("expected a DeepLException from $method");
@@ -578,6 +695,7 @@ class AdminClientTest extends OfflineTestCase
     {
         $this->reply([1, 2]);
         $this->reply([1, 2]);
+        $this->reply([1, 2]);
         $this->reply(['label' => 'not a list']);
         $client = $this->makeAdminClient();
 
@@ -587,6 +705,9 @@ class AdminClientTest extends OfflineTestCase
             }],
             ['Custom tag usage report response is not a JSON object', function () use ($client) {
                 $client->getCustomTagUsageAnalytics('2025-09-29', '2025-10-01');
+            }],
+            ['Language pair usage report response is not a JSON object', function () use ($client) {
+                $client->getLanguagePairUsageAnalytics('2025-09-29', '2025-10-01');
             }],
             ['Developer keys response is not a list', function () use ($client) {
                 $client->listDeveloperKeys();

@@ -1710,6 +1710,33 @@ do {
 } while ($page !== null);
 ```
 
+`getLanguagePairUsageAnalytics()` returns a `LanguagePairUsageReport` with the
+usage per source and target language pair, in `languagePairUsages`. Dates are
+passed as for `getUsageAnalytics()`, but the API requires the start date to be
+no later than the current UTC day and at most 63 days in the past, and rejects
+other ranges with a `DeepLException`; data runs up to the previous UTC day.
+Use the `groupBy` argument (`LanguagePairUsageGroupBy::KEY`) to split the usage
+by API key, which sets `LanguagePairUsage::$apiKey` and `$apiKeyLabel`
+(`-` and `unknown` for keys no longer on the account), and the `aggregateBy`
+argument (`CustomTagUsageAggregateBy::PERIOD`, the default, or
+`CustomTagUsageAggregateBy::DAY`, which sets `$usageDate`). `groupBy` is an
+empty array when the request had no `groupBy`. The results are paginated like
+the custom tag report. Accounts without language pair-level data get an empty
+`languagePairUsages`.
+
+```php
+$report = $adminClient->getLanguagePairUsageAnalytics(
+    '2026-10-01',
+    '2026-10-14',
+    \DeepL\LanguagePairUsageGroupBy::KEY,
+    \DeepL\CustomTagUsageAggregateBy::DAY
+);
+foreach ($report->languagePairUsages as $pairUsage) {
+    echo "{$pairUsage->sourceLanguage}->{$pairUsage->targetLanguage} {$pairUsage->apiKeyLabel}: "
+        . "{$pairUsage->usage->totalCharacters}\n";
+}
+```
+
 ### Writing a Plugin
 
 If you use this library in an application, please identify the application with

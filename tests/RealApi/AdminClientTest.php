@@ -14,6 +14,7 @@ use DeepL\CustomTagUsageAggregateBy;
 use DeepL\DeepLAdminClient;
 use DeepL\DeveloperKey;
 use DeepL\DeveloperKeyUsageLimitsOptions;
+use DeepL\LanguagePairUsageGroupBy;
 use DeepL\NotFoundException;
 
 /**
@@ -69,6 +70,23 @@ class AdminClientTest extends RealApiTestCase
         $this->assertNotNull($report->endDate);
         $this->assertSame('day', $report->aggregateBy);
         $this->assertIsArray($report->usage);
+    }
+
+    public function testGetLanguagePairUsageAnalytics(): void
+    {
+        [$startDate, $endDate] = self::lastWeek();
+
+        $report = $this->makeAdminClient()->getLanguagePairUsageAnalytics(
+            $startDate,
+            $endDate,
+            LanguagePairUsageGroupBy::KEY,
+            CustomTagUsageAggregateBy::DAY
+        );
+
+        $this->assertNotNull($report->startDate);
+        $this->assertNotNull($report->endDate);
+        $this->assertSame('day', $report->aggregateBy);
+        $this->assertIsArray($report->languagePairUsages);
     }
 
     private static function isListed(DeepLAdminClient $client, string $keyId): bool

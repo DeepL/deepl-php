@@ -111,6 +111,52 @@ class DeepLAdminClient
     }
 
     /**
+     * Retrieves usage statistics per source and target language pair within the given date range. Results are
+     * paginated; pass the nextPage value of a report as $page to retrieve the following page.
+     * Dates are UTC calendar days, and both the start and the end day are included. The API requires the start
+     * date to be no later than the current UTC day and at most 63 days in the past; data runs up to the previous
+     * UTC day. Accounts without language pair-level data get a report with no usage entries.
+     * @param DateTimeInterface|string $startDate Start date of the report, as a "YYYY-MM-DD" string such as
+     * "2025-09-29", or as a DateTimeInterface, of which the UTC date of that moment is used:
+     * 2026-10-20T00:00+02:00 is sent as 2026-10-19. The caller's object is not modified.
+     * @param DateTimeInterface|string $endDate End date of the report, in the same format as $startDate.
+     * @param string|null $groupBy Comma-separated dimensions to group the usage by, see LanguagePairUsageGroupBy.
+     * The value is sent to the API as given.
+     * @param string|null $aggregateBy Aggregate the usage over the whole period or by day, see
+     * CustomTagUsageAggregateBy. The value is sent to the API as given.
+     * @param int|null $page Page number to retrieve.
+     * @return LanguagePairUsageReport
+     * @throws \InvalidArgumentException If a date is invalid, checked before any request is sent.
+     * @throws DeepLException If the request fails.
+     */
+    public function getLanguagePairUsageAnalytics(
+        $startDate,
+        $endDate,
+        ?string $groupBy = null,
+        ?string $aggregateBy = null,
+        ?int $page = null
+    ): LanguagePairUsageReport {
+        $params = self::dateRangeParams($startDate, $endDate);
+        if ($groupBy !== null) {
+            $params['group_by'] = $groupBy;
+        }
+        if ($aggregateBy !== null) {
+            $params['aggregate_by'] = $aggregateBy;
+        }
+        if ($page !== null) {
+            $params['page'] = (string)$page;
+        }
+        $content = $this->sendRequest(
+            'GET',
+            '/v2/admin/analytics/language-pairs?' . ClientUtils::buildQuery($params)
+        );
+        return self::parse($content, function (array $json): LanguagePairUsageReport {
+            self::requireObject($json, 'Language pair usage report');
+            return LanguagePairUsageReport::fromJson($json);
+        });
+    }
+
+    /**
      * Creates a developer key in the organization. To avoid creating duplicate keys, the request is only
      * retried if it was not processed: after HTTP 429, or a connection failure before the request was sent.
      * With a custom HTTP client, only HTTP 429 is retried.

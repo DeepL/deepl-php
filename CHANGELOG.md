@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applied glossary IDs, the skipped translation memories
   (`SkippedTranslationMemory`) and whether the translation memory search was
   capped.
+- Added `DeepLAdminClient::getLanguagePairUsageAnalytics()` to retrieve usage
+  statistics per source and target language pair, with the new classes
+  `LanguagePairUsageReport`, `LanguagePairUsage` and `LanguagePairUsageGroupBy`.
 
 ### Deprecated
 - `TranslateTextOptions::GLOSSARY`, `GLOSSARY_IDS`, `STYLE_RULE`,
