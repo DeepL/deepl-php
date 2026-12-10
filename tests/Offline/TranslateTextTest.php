@@ -608,7 +608,7 @@ class TranslateTextTest extends OfflineTestCase
             $this->fail('expected a CustomizationsConflictException');
         } catch (CustomizationsConflictException $exception) {
             $this->assertInstanceOf(\InvalidArgumentException::class, $exception);
-            $this->assertStringContainsString("TranslateTextOptions::$name", $exception->getMessage());
+            $this->assertSame("Specify either $name or CUSTOMIZATIONS, not both.", $exception->getMessage());
         }
         $this->assertRequestCount(0);
     }

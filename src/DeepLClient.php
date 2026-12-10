@@ -873,9 +873,7 @@ class DeepLClient
         $customizationsSet = isset($options[TranslateTextOptions::CUSTOMIZATIONS]);
         foreach (self::CUSTOMIZATIONS_CONFLICTING_OPTIONS as $name => $key) {
             if ($customizationsSet && isset($options[$key])) {
-                throw new CustomizationsConflictException(
-                    "TranslateTextOptions::CUSTOMIZATIONS cannot be combined with TranslateTextOptions::$name"
-                );
+                throw new CustomizationsConflictException("Specify either $name or CUSTOMIZATIONS, not both.");
             }
         }
         foreach (self::CUSTOMIZATIONS_CONFLICTING_OPTIONS as $name => $key) {
