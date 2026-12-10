@@ -141,6 +141,16 @@ corresponding to your input text(s). `TextResult` has the following properties:
   its values.
 - `tagHandlingVersion` is the version of the tag handling algorithm used (see
   `TagHandlingVersion`), or `null` if the response does not include it.
+- `customizations` is a `TextResultCustomizations` describing how the
+  `customizations` option was applied to this text, or `null` if the response
+  does not include it. Its properties are `null` when not returned:
+  - `glossaryIds`: IDs of the glossaries applied to this text; empty if every
+    glossary was skipped. Returned when `onNoMatch` is set with a glossary.
+  - `skippedTranslationMemories`: `SkippedTranslationMemory` objects
+    (`translationMemoryId`, `reason`) for translation memories not used for
+    this text, when several are listed.
+  - `translationMemorySearchCapped`: `true` if the translation memories were
+    too large to search in full.
 
 ```php
 // Translate text into a target language, in this case, French:
@@ -202,30 +212,53 @@ using the following keys:
     translated itself. Characters in the `context` parameter are not counted toward billing.
     See the [API documentation][api-docs-context-param] for more information and
     example usage.
--   `custom_instructions`: an array of instructions (keys are ignored) to customize the translation behavior.
+-   `customizations`: a `TranslationCustomizations` object grouping the
+    customizations to apply. Only the fields you set are sent. Its constructor
+    arguments, all optional:
+    - `glossaryIds`: up to 5 glossaries, each a glossary ID, a `GlossaryInfo` or a
+      `MultilingualGlossaryInfo`.
+    - `styleRule`: a style rule ID or `StyleRuleInfo`.
+    - `customInstructions`: up to 10 custom instructions (see `custom_instructions` below).
+    - `translationMemories`: up to 5 `TranslationMemoryCustomization` objects, each
+      a translation memory ID or `TranslationMemoryInfo` and an optional threshold.
+      One threshold applies to all: set it on the first entry or give every entry
+      the same value.
+    - `exampleDocumentIds`: an array of example document IDs.
+    - `onNoMatch`: what happens to a text when a glossary has no dictionary for its
+      language pair: `OnNoMatch::FAIL` (`'fail'`, the API default) rejects the
+      request, `OnNoMatch::SKIP` (`'skip'`) translates it without that glossary.
+
+    Cannot be combined with `glossary`, `glossary_ids`, `style_rule`,
+    `style_profile`, `translation_memory`, `translation_memory_threshold` or
+    `custom_instructions`: `translateText()` throws a
+    `CustomizationsConflictException` (an `InvalidArgumentException`) before
+    sending the request. Field limits are checked by the API.
+-   `custom_instructions`: deprecated in favour of `customizations`.
+    An array of instructions (keys are ignored) to customize the translation behavior.
     Up to 10 custom instructions can be specified, each with a maximum of 300 characters.
     Important: The target language must be `de`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `zh`
     or any variants of these languages.
     Note: Any request with the `custom_instructions` parameter enabled will use the
     `quality_optimized` model type as the default. Requests combining
     `custom_instructions` and `model_type: latency_optimized` will be rejected.
--   `glossary`: glossary ID of glossary to use for translation.
--   `glossary_ids`: an array of up to 5 glossaries to apply for translation, allowing
+-   `glossary`: deprecated in favour of `customizations`. Glossary ID of glossary
+    to use for translation.
+-   `glossary_ids`: deprecated in favour of `customizations`. An array of up to 5 glossaries to apply for translation, allowing
     multiple glossaries to be used in a single request. Each element may be a glossary
     ID string, a `GlossaryInfo`, or a `MultilingualGlossaryInfo` object. Cannot be
     combined with the singular `glossary` option.
--   `style_rule`: specifies a style rule to use with translation, either as a string
+-   `style_rule`: deprecated in favour of `customizations`. Specifies a style rule to use with translation, either as a string
     containing the ID of the style rule, or a `StyleRuleInfo` object.
 -   `style_profile`: specifies a style profile to use with translation, either as
     a string containing the ID of the style profile, or a `StyleProfile` object. The
     profile applies its linked glossaries, style rule lists and translation memories;
     a component that does not fit the language pair is left out. Cannot be combined
-    with `glossary`, `glossary_ids`, `style_rule`, `translation_memory`,
+    with `customizations`, `glossary`, `glossary_ids`, `style_rule`, `translation_memory`,
     `translation_memory_threshold` or `custom_instructions`.
--   `translation_memory`: specifies a translation memory to use with translation,
+-   `translation_memory`: deprecated in favour of `customizations`. Specifies a translation memory to use with translation,
     either as a string containing the ID of the translation memory, or a
     `TranslationMemoryInfo` object.
--   `translation_memory_threshold`: an integer from 0 to 100 controlling the
+-   `translation_memory_threshold`: deprecated in favour of `customizations`. An integer from 0 to 100 controlling the
     minimum matching percentage for translation memory matches. We recommend
     a minimum threshold of 75%.
 -   `model_type`: specifies the type of translation model to use, options are
@@ -257,6 +290,26 @@ The following options are only used if `tag_handling` is `'xml'`:
 
 The `TranslateTextOptions` class defines constants for the options above, for
 example `TranslateTextOptions::FORMALITY` is defined as `'formality'`.
+The deprecated options keep working until the next major version; each one
+raises an `E_USER_DEPRECATED` notice once per process when it is used.
+
+```php
+use DeepL\OnNoMatch;
+use DeepL\TranslateTextOptions;
+use DeepL\TranslationCustomizations;
+use DeepL\TranslationMemoryCustomization;
+
+$result = $deeplClient->translateText('Hello, world!', 'en', 'de', [
+    TranslateTextOptions::CUSTOMIZATIONS => new TranslationCustomizations(
+        glossaryIds: [$myGlossary],
+        styleRule: $myStyleRule,
+        customInstructions: ['Use a friendly tone'],
+        translationMemories: [new TranslationMemoryCustomization($myTranslationMemory, 80)],
+        onNoMatch: OnNoMatch::SKIP,
+    ),
+]);
+echo $result->customizations?->glossaryIds[0] ?? 'no glossary applied';
+```
 
 ### Rephrasing text
 
@@ -461,7 +514,8 @@ values `queued`, `translating`, `done` and `error`; the API may add others.
 #### Document translation options
 
 Provide options to the `translateDocument` function as an associative array,
-using the following keys:
+using the following keys. Document translation has no `customizations` option,
+so the options below are not deprecated here:
 
 -   `formality`: same as in [Text translation options](#text-translation-options).
 -   `glossary`: same as in [Text translation options](#text-translation-options).
@@ -724,15 +778,18 @@ echo $myNewGlossaryDict->entryCount; // 1
 
 #### Using a stored glossary
 
-You can use a stored glossary for text translation by setting the `glossary`
-option to either the glossary ID or `MultilingualGlossaryInfo` object. If you
+You can use a stored glossary for text translation by setting `glossaryIds` of
+the `customizations` option to an array of glossary IDs, `GlossaryInfo` or
+`MultilingualGlossaryInfo` objects (up to 5). If you
 omit the `sourceLang` argument, the API detects the source language and uses
 the glossary's dictionary for the detected language pair; the request fails if
 the glossary has no dictionary for that pair:
 
 ```php
 $text = 'The artist was awarded a prize.';
-$withGlossary = $deeplClient->translateText($text, 'en', 'de', ['glossary' => $myGlossary]);
+$withGlossary = $deeplClient->translateText($text, 'en', 'de', [
+    'customizations' => new TranslationCustomizations(glossaryIds: [$myGlossary]),
+]);
 echo $withGlossary->text; // "Der Maler wurde mit einem Gewinn ausgezeichnet."
 
 // For comparison, the result without a glossary:
@@ -752,19 +809,12 @@ $deeplClient->translateDocument(
 The `translateDocument()`  and `translateDocumentUpload()` functions both
 support the `glossary` argument.
 
-To apply multiple glossaries (up to 5) in a single request, use the
-`glossary_ids` option instead of `glossary`, for both text and document
-translation. Set it to an array of glossary IDs, `GlossaryInfo`, or
-`MultilingualGlossaryInfo` objects. As with `glossary`, the `sourceLang`
-argument is optional for text translation and required for document
-translation. `glossary_ids` cannot be combined with the singular `glossary`
-option:
+To apply multiple glossaries (up to 5) to a document, use the `glossary_ids`
+option instead of `glossary`. Set it to an array of glossary IDs, `GlossaryInfo`,
+or `MultilingualGlossaryInfo` objects. `glossary_ids` cannot be combined with
+the singular `glossary` option:
 
 ```php
-$deeplClient->translateText(
-    $text, 'en', 'de', ['glossary_ids' => [$glossaryA, $glossaryB]]
-);
-
 $deeplClient->translateDocument(
     $inFile, $outFile, 'en', 'de', ['glossary_ids' => [$glossaryA, $glossaryB]]
 );
@@ -1125,8 +1175,8 @@ object.
 
 #### Using a stored style rule
 
-You can use a stored style rule for text translation by setting the `style_rule`
-option to either the style rule ID or a `StyleRuleInfo` object:
+You can use a stored style rule for text translation by setting `styleRule` of
+the `customizations` option to either the style rule ID or a `StyleRuleInfo` object:
 
 ```php
 // A style rule applies to translations into its language
@@ -1137,7 +1187,7 @@ $result = $deeplClient->translateText(
     'Hello, world!',
     'en',
     'de',
-    ['style_rule' => $germanStyleRule->styleId]
+    ['customizations' => new TranslationCustomizations(styleRule: $germanStyleRule->styleId)]
 );
 
 // Using a StyleRuleInfo object
@@ -1145,12 +1195,12 @@ $result = $deeplClient->translateText(
     'Hello, world!',
     'en',
     'de',
-    ['style_rule' => $germanStyleRule]
+    ['customizations' => new TranslationCustomizations(styleRule: $germanStyleRule)]
 );
 ```
 
 Style rules are also supported for document translation. Set the `style_rule`
-option (`TranslateDocumentOptions::STYLE_RULE`) on `translateDocument()` (or `translateDocumentUpload()`) in the same way:
+option (`TranslateDocumentOptions::STYLE_RULE`) on `translateDocument()` (or `translateDocumentUpload()`):
 
 ```php
 $englishStyleRule = $deeplClient->createStyleRule('My English style', 'en');
@@ -1401,10 +1451,11 @@ $deeplClient->deleteTranslationMemory('YOUR_TM_ID');
 
 #### Using a translation memory for translation
 
-You can use a translation memory for text translation by setting the
-`translation_memory` option to either the translation memory ID or a
-`TranslationMemoryInfo` object. Optionally, set `translation_memory_threshold`
-to control the minimum similarity score for matches:
+You can use translation memories for text translation by setting
+`translationMemories` of the `customizations` option to up to 5
+`TranslationMemoryCustomization` objects, each with the translation memory ID
+or a `TranslationMemoryInfo` object. Optionally, set a threshold to control the
+minimum similarity score for matches:
 
 ```php
 // Using a translation memory ID
@@ -1412,7 +1463,9 @@ $result = $deeplClient->translateText(
     'Hello, world!',
     'en',
     'de',
-    ['translation_memory' => 'tm-example-id-0001']
+    ['customizations' => new TranslationCustomizations(
+        translationMemories: [new TranslationMemoryCustomization('tm-example-id-0001')]
+    )]
 );
 
 // Using a TranslationMemoryInfo object with threshold
@@ -1421,16 +1474,15 @@ $result = $deeplClient->translateText(
     'Hello, world!',
     'en',
     'de',
-    [
-        'translation_memory' => $translationMemories[0],
-        'translation_memory_threshold' => 80,
-    ]
+    ['customizations' => new TranslationCustomizations(
+        translationMemories: [new TranslationMemoryCustomization($translationMemories[0], 80)]
+    )]
 );
 ```
 
 Translation memories are also supported for document translation. Set the
 `translation_memory` (and optionally `translation_memory_threshold`) option
-on `translateDocument()` (or `translateDocumentUpload()`) in the same way:
+on `translateDocument()` (or `translateDocumentUpload()`):
 
 ```php
 $deeplClient->translateDocument(

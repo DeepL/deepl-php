@@ -6,12 +6,15 @@
 
 namespace DeepL\Offline;
 
+use DeepL\CustomizationsConflictException;
 use DeepL\DeepLClient;
 use DeepL\DeepLException;
 use DeepL\Formality;
 use DeepL\GlossaryInfo;
 use DeepL\InvalidContentException;
 use DeepL\ModelType;
+use DeepL\OnNoMatch;
+use DeepL\SkippedTranslationMemory;
 use DeepL\MultilingualGlossaryInfo;
 use DeepL\SentenceSplittingMode;
 use DeepL\StyleProfile;
@@ -19,7 +22,10 @@ use DeepL\StyleRuleInfo;
 use DeepL\TagHandlingMode;
 use DeepL\TagHandlingVersion;
 use DeepL\TextResult;
+use DeepL\TextResultCustomizations;
 use DeepL\TranslateTextOptions;
+use DeepL\TranslationCustomizations;
+use DeepL\TranslationMemoryCustomization;
 use DeepL\TranslationMemoryInfo;
 
 class TranslateTextTest extends OfflineTestCase
@@ -533,6 +539,200 @@ class TranslateTextTest extends OfflineTestCase
         $this->reply(self::REPLY);
 
         $this->assertNull($this->makeDeepLClient()->translateText('Hello', null, 'de')->modelTypeUsed);
+    }
+
+    public function testSendsAllCustomizationFields(): void
+    {
+        $this->reply(self::REPLY);
+        $glossary = new GlossaryInfo('gid', 'name', true, 'en', 'de', new \DateTime(), 1);
+        $multilingual = new MultilingualGlossaryInfo('mid', 'name', new \DateTime(), []);
+        $style = new StyleRuleInfo('sid', 'name', new \DateTime(), new \DateTime(), 'en', 1);
+        $tm = new TranslationMemoryInfo('tm2', 'name', 'en', ['de'], 1);
+        $customizations = new TranslationCustomizations(
+            ['g1', $glossary, $multilingual],
+            $style,
+            ['Be formal', 'Use British spelling'],
+            [new TranslationMemoryCustomization('tm1', 80), new TranslationMemoryCustomization($tm)],
+            ['doc1', 'doc2'],
+            OnNoMatch::SKIP
+        );
+
+        $this->makeDeepLClient()->translateText(
+            'Hello',
+            null,
+            'de',
+            [TranslateTextOptions::CUSTOMIZATIONS => $customizations]
+        );
+
+        $this->assertSame(
+            '{"glossary_ids":["g1","gid","mid"],"style_rule_id":"sid",' .
+            '"custom_instructions":["Be formal","Use British spelling"],' .
+            '"translation_memories":[{"id":"tm1","threshold":80},{"id":"tm2"}],' .
+            '"example_document_ids":["doc1","doc2"],"on_no_match":"skip"}',
+            json_encode(json_decode((string)$this->request()->getBody())->customizations)
+        );
+    }
+
+    public function testSendsOnlyTheSetCustomizationFields(): void
+    {
+        $this->reply(self::REPLY);
+        $this->reply(self::REPLY);
+        $deeplClient = $this->makeDeepLClient();
+
+        $deeplClient->translateText('Hello', null, 'de', [
+            TranslateTextOptions::CUSTOMIZATIONS => new TranslationCustomizations(null, null, ['Be formal']),
+        ]);
+        $deeplClient->translateText('Hello', null, 'de', [
+            TranslateTextOptions::CUSTOMIZATIONS => new TranslationCustomizations(),
+        ]);
+
+        $this->assertStringContainsString(
+            '"customizations":{"custom_instructions":["Be formal"]}',
+            (string)$this->request(0)->getBody()
+        );
+        $this->assertStringContainsString('"customizations":{}', (string)$this->request(1)->getBody());
+    }
+
+    /**
+     * @dataProvider provideOptionsConflictingWithCustomizations
+     */
+    public function testThrowsWhenCustomizationsAreCombinedWithAConflictingOption(string $name, array $option): void
+    {
+        try {
+            $this->makeDeepLClient()->translateText(
+                'Hello',
+                'en',
+                'de',
+                $option + [TranslateTextOptions::CUSTOMIZATIONS => new TranslationCustomizations()]
+            );
+            $this->fail('expected a CustomizationsConflictException');
+        } catch (CustomizationsConflictException $exception) {
+            $this->assertInstanceOf(\InvalidArgumentException::class, $exception);
+            $this->assertStringContainsString("TranslateTextOptions::$name", $exception->getMessage());
+        }
+        $this->assertRequestCount(0);
+    }
+
+    public static function provideOptionsConflictingWithCustomizations(): array
+    {
+        return [
+            'GLOSSARY' => ['GLOSSARY', [TranslateTextOptions::GLOSSARY => 'g']],
+            'GLOSSARY_IDS' => ['GLOSSARY_IDS', [TranslateTextOptions::GLOSSARY_IDS => ['g']]],
+            'STYLE_RULE' => ['STYLE_RULE', [TranslateTextOptions::STYLE_RULE => 's']],
+            'STYLE_PROFILE' => ['STYLE_PROFILE', [TranslateTextOptions::STYLE_PROFILE => 'p']],
+            'TRANSLATION_MEMORY' => ['TRANSLATION_MEMORY', [TranslateTextOptions::TRANSLATION_MEMORY => 'tm']],
+            'TRANSLATION_MEMORY_THRESHOLD' => [
+                'TRANSLATION_MEMORY_THRESHOLD',
+                [TranslateTextOptions::TRANSLATION_MEMORY_THRESHOLD => 80],
+            ],
+            'CUSTOM_INSTRUCTIONS' => ['CUSTOM_INSTRUCTIONS', [TranslateTextOptions::CUSTOM_INSTRUCTIONS => ['x']]],
+        ];
+    }
+
+    /**
+     * @dataProvider provideDeprecatedOptions
+     */
+    public function testRaisesADeprecationOncePerDeprecatedOption(string $name, array $options): void
+    {
+        $triggered = new \ReflectionProperty(DeepLClient::class, 'deprecationsTriggered');
+        $triggered->setAccessible(true);
+        $triggered->setValue(null, []);
+        $this->reply(self::REPLY);
+        $this->reply(self::REPLY);
+        $deeplClient = $this->makeDeepLClient();
+        $notices = [];
+        set_error_handler(function (int $severity, string $message) use (&$notices): bool {
+            $notices[] = $message;
+            return true;
+        }, E_USER_DEPRECATED);
+        try {
+            $deeplClient->translateText('Hello', 'en', 'de', $options);
+            $deeplClient->translateText('Hello', 'en', 'de', $options);
+        } finally {
+            restore_error_handler();
+        }
+
+        $matching = array_filter($notices, function (string $message) use ($name): bool {
+            return strpos($message, "TranslateTextOptions::$name is deprecated") === 0;
+        });
+        $this->assertSame(
+            ["TranslateTextOptions::$name is deprecated, use TranslateTextOptions::CUSTOMIZATIONS instead. " .
+                'It will be removed in the next major version.'],
+            array_values($matching)
+        );
+    }
+
+    public static function provideDeprecatedOptions(): array
+    {
+        return [
+            'GLOSSARY' => ['GLOSSARY', [TranslateTextOptions::GLOSSARY => 'g']],
+            'GLOSSARY_IDS' => ['GLOSSARY_IDS', [TranslateTextOptions::GLOSSARY_IDS => ['g']]],
+            'STYLE_RULE' => ['STYLE_RULE', [TranslateTextOptions::STYLE_RULE => 's']],
+            'TRANSLATION_MEMORY' => ['TRANSLATION_MEMORY', [TranslateTextOptions::TRANSLATION_MEMORY => 'tm']],
+            'TRANSLATION_MEMORY_THRESHOLD' => ['TRANSLATION_MEMORY_THRESHOLD', [
+                TranslateTextOptions::TRANSLATION_MEMORY => 'tm',
+                TranslateTextOptions::TRANSLATION_MEMORY_THRESHOLD => 80,
+            ]],
+            'CUSTOM_INSTRUCTIONS' => ['CUSTOM_INSTRUCTIONS', [TranslateTextOptions::CUSTOM_INSTRUCTIONS => ['x']]],
+        ];
+    }
+
+    public function testParsesResultCustomizations(): void
+    {
+        $this->reply(['translations' => [
+            [
+                'text' => 'Hallo', 'detected_source_language' => 'EN', 'billed_characters' => 5,
+                'customizations' => [
+                    'glossary_ids' => ['gid'],
+                    'skipped_translation_memories' => [
+                        ['translation_memory_id' => 'tm2', 'reason' => 'language_pair_not_supported'],
+                    ],
+                    'translation_memory_search_capped' => true,
+                ],
+            ],
+            [
+                'text' => 'Welt', 'detected_source_language' => 'EN', 'billed_characters' => 5,
+                'customizations' => ['glossary_ids' => []],
+            ],
+        ]]);
+
+        $results = $this->makeDeepLClient()->translateText(['Hello', 'World'], null, 'de');
+
+        $first = $results[0]->customizations;
+        $this->assertSame(['gid'], $first->glossaryIds);
+        $this->assertEquals(
+            [new SkippedTranslationMemory('tm2', 'language_pair_not_supported')],
+            $first->skippedTranslationMemories
+        );
+        $this->assertTrue($first->translationMemorySearchCapped);
+        $second = $results[1]->customizations;
+        $this->assertSame([], $second->glossaryIds);
+        $this->assertNull($second->skippedTranslationMemories);
+        $this->assertNull($second->translationMemorySearchCapped);
+    }
+
+    public function testParsesMissingResultCustomizationFieldsAsNull(): void
+    {
+        $this->reply('{"translations":[' .
+            '{"text":"Hallo","detected_source_language":"EN","billed_characters":5},' .
+            '{"text":"Welt","detected_source_language":"EN","billed_characters":6,"customizations":{}},' .
+            '{"text":"Tag","detected_source_language":"EN","billed_characters":3,' .
+            '"customizations":{"skipped_translation_memories":[{}]}}]}');
+
+        $results = $this->makeDeepLClient()->translateText(['Hello', 'World', 'Day'], null, 'de');
+
+        $this->assertNull($results[0]->customizations);
+        $this->assertEquals(new TextResultCustomizations(null, null, null), $results[1]->customizations);
+        $this->assertEquals(
+            new TextResultCustomizations(null, [new SkippedTranslationMemory(null, null)], null),
+            $results[2]->customizations
+        );
+        $this->assertSame(
+            [['Hallo', 'en', 5], ['Welt', 'en', 6], ['Tag', 'en', 3]],
+            array_map(function (TextResult $result): array {
+                return [$result->text, $result->detectedSourceLang, $result->billedCharacters];
+            }, $results)
+        );
     }
 
     public function testParsesInvalidUtf8AsReplacementCharacter(): void

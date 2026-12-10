@@ -5,6 +5,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Added the `TranslateTextOptions::CUSTOMIZATIONS` option of `translateText()`,
+  set to a `TranslationCustomizations` (glossaries, style rule, custom
+  instructions, translation memories as `TranslationMemoryCustomization`,
+  example document IDs and `onNoMatch`, see `OnNoMatch`).
+  Combined with `GLOSSARY`, `GLOSSARY_IDS`, `STYLE_RULE`, `STYLE_PROFILE`,
+  `TRANSLATION_MEMORY`, `TRANSLATION_MEMORY_THRESHOLD` or `CUSTOM_INSTRUCTIONS`
+  it throws the new `CustomizationsConflictException` before sending a request.
+- Added `TextResult::$customizations`, a `TextResultCustomizations` with the
+  applied glossary IDs, the skipped translation memories
+  (`SkippedTranslationMemory`) and whether the translation memory search was
+  capped.
+
+### Deprecated
+- `TranslateTextOptions::GLOSSARY`, `GLOSSARY_IDS`, `STYLE_RULE`,
+  `TRANSLATION_MEMORY`, `TRANSLATION_MEMORY_THRESHOLD` and
+  `CUSTOM_INSTRUCTIONS` are deprecated, use
+  `TranslateTextOptions::CUSTOMIZATIONS` instead. They will be removed in the
+  next major version. Using one raises an `E_USER_DEPRECATED` notice once per
+  process. `TranslateDocumentOptions` is unchanged.
 
 ## [2.1.0] - 2026-12-07
 ### Changed

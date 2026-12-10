@@ -78,6 +78,7 @@ class TranslateTextOptions
      *  @see \DeepL\DeepLClient::createMultilingualGlossary()
      *  @see \DeepL\DeepLClient::getMultilingualGlossary()
      *  @see \DeepL\DeepLClient::listMultilingualGlossaries()
+     *  @deprecated Use CUSTOMIZATIONS instead; GLOSSARY will be removed in the next major version.
      */
     public const GLOSSARY = 'glossary';
 
@@ -92,6 +93,7 @@ class TranslateTextOptions
      *  @see \DeepL\DeepLClient::createMultilingualGlossary()
      *  @see \DeepL\DeepLClient::getMultilingualGlossary()
      *  @see \DeepL\DeepLClient::listMultilingualGlossaries()
+     *  @deprecated Use CUSTOMIZATIONS instead; GLOSSARY_IDS will be removed in the next major version.
      */
     public const GLOSSARY_IDS = 'glossary_ids';
 
@@ -116,6 +118,7 @@ class TranslateTextOptions
     /** Set to string containing a style rule ID to use the style rule for translation.
      *  Can also be set to a StyleRuleInfo as returned by getAllStyleRules.
      *  @see \DeepL\DeepLClient::getAllStyleRules()
+     *  @deprecated Use CUSTOMIZATIONS instead; STYLE_RULE will be removed in the next major version.
      */
     public const STYLE_RULE = 'style_rule';
 
@@ -131,17 +134,29 @@ class TranslateTextOptions
      * and their variants. Note: using the `custom_instructions` parameter will use the `quality_optimized`
      * model type as the default. Requests combining `custom_instructions` and the `latency_optimized`
      * model type will be rejected.
+     * @deprecated Use CUSTOMIZATIONS instead; CUSTOM_INSTRUCTIONS will be removed in the next major version.
      */
     public const CUSTOM_INSTRUCTIONS = 'custom_instructions';
 
     /** Set to string containing a translation memory ID to use the translation memory for translation.
      *  Can also be set to a TranslationMemoryInfo as returned by listTranslationMemories.
      *  @see \DeepL\DeepLClient::listTranslationMemories()
+     *  @deprecated Use CUSTOMIZATIONS instead; TRANSLATION_MEMORY will be removed in the next major version.
      */
     public const TRANSLATION_MEMORY = 'translation_memory';
 
     /** Set to an integer between 0 and 100 to control the minimum matching percentage
      *  for translation memory matches. Requires TRANSLATION_MEMORY. We recommend a minimum threshold of 75%.
+     *  @deprecated Use CUSTOMIZATIONS instead; TRANSLATION_MEMORY_THRESHOLD will be removed in the next major version.
      */
     public const TRANSLATION_MEMORY_THRESHOLD = 'translation_memory_threshold';
+
+    /** Set to a TranslationCustomizations to apply glossaries, a style rule, custom instructions, translation
+     *  memories and example documents to the translation. Only its set fields are sent.
+     *  Cannot be combined with GLOSSARY, GLOSSARY_IDS, STYLE_RULE, STYLE_PROFILE, TRANSLATION_MEMORY,
+     *  TRANSLATION_MEMORY_THRESHOLD or CUSTOM_INSTRUCTIONS: translateText throws a
+     *  CustomizationsConflictException before sending the request.
+     *  @see TranslationCustomizations
+     */
+    public const CUSTOMIZATIONS = 'customizations';
 }

@@ -40,6 +40,13 @@ class TextResult
     public $tagHandlingVersion;
 
     /**
+     * @var TextResultCustomizations|null Customizations applied to this text, or null if the response did not
+     * include them.
+     * @see TranslateTextOptions::CUSTOMIZATIONS
+     */
+    public $customizations;
+
+    /**
      * @throws DeepLException
      */
     public function __construct(
@@ -47,13 +54,15 @@ class TextResult
         string $detectedSourceLang,
         ?int $billedCharacters,
         ?string $modelTypeUsed = null,
-        ?string $tagHandlingVersion = null
+        ?string $tagHandlingVersion = null,
+        ?TextResultCustomizations $customizations = null
     ) {
         $this->text = $text;
         $this->detectedSourceLang = LanguageCode::standardizeLanguageCode($detectedSourceLang);
         $this->billedCharacters = $billedCharacters;
         $this->modelTypeUsed = $modelTypeUsed;
         $this->tagHandlingVersion = $tagHandlingVersion;
+        $this->customizations = $customizations;
     }
 
     public function __toString(): string

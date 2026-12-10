@@ -158,6 +158,8 @@ class DeepLClient
      * @phpstan-return ($texts is array ? TextResult[] : TextResult)
      * @throws \InvalidArgumentException If a text is empty or an argument or option is invalid, checked before
      * any request is sent.
+     * @throws CustomizationsConflictException If CUSTOMIZATIONS is combined with an option it replaces or with
+     * STYLE_PROFILE, checked before any request is sent.
      * @throws DeepLException
      * @see \DeepL\TranslateTextOptions
      */
@@ -165,6 +167,7 @@ class DeepLClient
     {
         $options = $options ?? [];
         self::checkOptionKeys($options, TranslateTextOptions::class, 'translate text');
+        self::checkTextCustomizationOptions($options);
         $params = $this->buildBodyParams(
             $sourceLang,
             $targetLang,
@@ -216,7 +219,8 @@ class DeepLClient
                     $detectedSourceLang,
                     $billedCharacters,
                     $modelTypeUsed,
-                    is_string($tagHandlingVersion) ? $tagHandlingVersion : null
+                    is_string($tagHandlingVersion) ? $tagHandlingVersion : null,
+                    TextResultCustomizations::fromJson($textResult['customizations'] ?? null)
                 );
             }
             return is_array($texts) ? $textResults : $textResults[0];
@@ -829,10 +833,114 @@ class DeepLClient
             $params[TranslateTextOptions::CUSTOM_INSTRUCTIONS] =
                 is_array($customInstructions) ? array_values($customInstructions) : $customInstructions;
         }
+        if (isset($options[TranslateTextOptions::CUSTOMIZATIONS])) {
+            $params[TranslateTextOptions::CUSTOMIZATIONS] =
+                self::encodeCustomizations($options[TranslateTextOptions::CUSTOMIZATIONS]);
+        }
         $this->applyExtraBodyParameters(
             $params,
             $options[TranslateTextOptions::EXTRA_BODY_PARAMETERS] ?? null
         );
+    }
+
+    /**
+     * The text options that cannot be combined with CUSTOMIZATIONS, by constant name, in the order the conflict
+     * check names them. All but STYLE_PROFILE are deprecated in favour of CUSTOMIZATIONS.
+     */
+    private const CUSTOMIZATIONS_CONFLICTING_OPTIONS = [
+        'GLOSSARY' => TranslateTextOptions::GLOSSARY,
+        'GLOSSARY_IDS' => TranslateTextOptions::GLOSSARY_IDS,
+        'STYLE_RULE' => TranslateTextOptions::STYLE_RULE,
+        'STYLE_PROFILE' => TranslateTextOptions::STYLE_PROFILE,
+        'TRANSLATION_MEMORY' => TranslateTextOptions::TRANSLATION_MEMORY,
+        'TRANSLATION_MEMORY_THRESHOLD' => TranslateTextOptions::TRANSLATION_MEMORY_THRESHOLD,
+        'CUSTOM_INSTRUCTIONS' => TranslateTextOptions::CUSTOM_INSTRUCTIONS,
+    ];
+
+    /**
+     * Deprecation notices already raised in this process, by key.
+     * @var array<string, bool>
+     */
+    private static $deprecationsTriggered = [];
+
+    /**
+     * Rejects CUSTOMIZATIONS combined with an option it replaces or with STYLE_PROFILE, and raises a deprecation
+     * notice for each deprecated option that is set.
+     * @throws CustomizationsConflictException
+     */
+    private static function checkTextCustomizationOptions(array $options): void
+    {
+        $customizationsSet = isset($options[TranslateTextOptions::CUSTOMIZATIONS]);
+        foreach (self::CUSTOMIZATIONS_CONFLICTING_OPTIONS as $name => $key) {
+            if ($customizationsSet && isset($options[$key])) {
+                throw new CustomizationsConflictException(
+                    "TranslateTextOptions::CUSTOMIZATIONS cannot be combined with TranslateTextOptions::$name"
+                );
+            }
+        }
+        foreach (self::CUSTOMIZATIONS_CONFLICTING_OPTIONS as $name => $key) {
+            if ($key !== TranslateTextOptions::STYLE_PROFILE && isset($options[$key])) {
+                self::triggerDeprecation(
+                    "text:$key",
+                    "TranslateTextOptions::$name is deprecated, use TranslateTextOptions::CUSTOMIZATIONS instead. " .
+                    'It will be removed in the next major version.'
+                );
+            }
+        }
+    }
+
+    /**
+     * Raises an E_USER_DEPRECATED notice, once per process for each key.
+     */
+    private static function triggerDeprecation(string $key, string $message): void
+    {
+        if (!isset(self::$deprecationsTriggered[$key])) {
+            self::$deprecationsTriggered[$key] = true;
+            @trigger_error($message, E_USER_DEPRECATED);
+        }
+    }
+
+    /**
+     * Encodes the customizations JSON object; only set fields are included, and an empty one encodes as {}.
+     * @throws \InvalidArgumentException If the value is not a TranslationCustomizations, or an ID is empty or an
+     * object has none.
+     */
+    private static function encodeCustomizations($customizations): \stdClass
+    {
+        if (!($customizations instanceof TranslationCustomizations)) {
+            throw new \InvalidArgumentException('customizations must be a TranslationCustomizations');
+        }
+        $json = [];
+        if (isset($customizations->glossaryIds)) {
+            $json['glossary_ids'] = array_values(array_map(function ($glossary) {
+                return self::glossaryReferenceId($glossary);
+            }, $customizations->glossaryIds));
+        }
+        if (isset($customizations->styleRule)) {
+            $json['style_rule_id'] = StyleRuleInfo::getStyleId($customizations->styleRule);
+        }
+        if (isset($customizations->customInstructions)) {
+            $json['custom_instructions'] = array_values($customizations->customInstructions);
+        }
+        if (isset($customizations->translationMemories)) {
+            $json['translation_memories'] = array_values(array_map(
+                function (TranslationMemoryCustomization $entry): array {
+                    $tm = ['id' => TranslationMemoryInfo::getTranslationMemoryId($entry->translationMemory)];
+                    if (isset($entry->threshold)) {
+                        $tm['threshold'] = $entry->threshold;
+                    }
+                    return $tm;
+                },
+                $customizations->translationMemories
+            ));
+        }
+        if (isset($customizations->exampleDocumentIds)) {
+            $json['example_document_ids'] = array_values($customizations->exampleDocumentIds);
+        }
+        if (isset($customizations->onNoMatch)) {
+            $json['on_no_match'] = $customizations->onNoMatch;
+        }
+        return (object)$json;
     }
 
     /**
