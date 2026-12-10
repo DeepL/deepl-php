@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Combined with `GLOSSARY`, `GLOSSARY_IDS`, `STYLE_RULE`, `STYLE_PROFILE`,
   `TRANSLATION_MEMORY`, `TRANSLATION_MEMORY_THRESHOLD` or `CUSTOM_INSTRUCTIONS`
   it throws the new `CustomizationsConflictException` before sending a request.
+- Added example documents: `listExampleDocuments()`, `getExampleDocument()`,
+  `deleteExampleDocument()`, `createExampleDocumentImport()`,
+  `uploadExampleDocumentFile()`, `importExampleDocumentFromFilepath()`,
+  `getExampleDocumentJob()` and `waitUntilExampleDocumentJobDone()`, with the
+  new classes `ExampleDocumentInfo`, `ExampleDocumentImport`,
+  `ExampleDocumentJob`, `ExampleDocumentJobResult`, `ExampleDocumentJobStatus`,
+  `ExampleDocumentJobException`, `CreateExampleDocumentImportOptions` and
+  `ImportExampleDocumentOptions`. `TranslationCustomizations::$exampleDocumentIds`
+  also takes `ExampleDocumentInfo` objects.
 - Added `TextResult::$customizations`, a `TextResultCustomizations` with the
   applied glossary IDs, the skipped translation memories
   (`SkippedTranslationMemory`) and whether the translation memory search was

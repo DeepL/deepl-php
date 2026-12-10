@@ -933,7 +933,9 @@ class DeepLClient
             ));
         }
         if (isset($customizations->exampleDocumentIds)) {
-            $json['example_document_ids'] = array_values($customizations->exampleDocumentIds);
+            $json['example_document_ids'] = array_values(array_map(function ($exampleDocument) {
+                return ExampleDocumentInfo::getExampleDocumentId($exampleDocument);
+            }, $customizations->exampleDocumentIds));
         }
         if (isset($customizations->onNoMatch)) {
             $json['on_no_match'] = $customizations->onNoMatch;
@@ -2803,7 +2805,7 @@ class DeepLClient
      */
     public function waitUntilTranslationMemoryJobDone($job, $options = null): TranslationMemoryJob
     {
-        $timeout = self::translationMemoryTimeout($options);
+        $timeout = self::translationMemoryTimeout($options, 'translation memory');
         $latest = null;
         return $this->pollTranslationMemoryJob(TranslationMemoryJob::getJobId($job), $timeout, $latest);
     }
@@ -2928,7 +2930,10 @@ class DeepLClient
                     ImportTranslationMemoryOptions::TIMEOUT,
                 ]
             );
-            $timeout = self::translationMemoryTimeout($options[ImportTranslationMemoryOptions::TIMEOUT] ?? null);
+            $timeout = self::translationMemoryTimeout(
+                $options[ImportTranslationMemoryOptions::TIMEOUT] ?? null,
+                'translation memory'
+            );
             unset($options[ImportTranslationMemoryOptions::TIMEOUT]);
         } catch (\Throwable $error) {
             throw self::translationMemoryJobException($error, null, null);
@@ -2937,19 +2942,7 @@ class DeepLClient
             throw new \InvalidArgumentException("File does not exist at input file path $inputFile");
         }
         try {
-            if (is_dir($inputFile) || !is_readable($inputFile)) {
-                throw new DeepLException("Failed reading input file $inputFile: the file is not readable");
-            }
-            error_clear_last();
-            // Suppressed so error handlers that turn warnings into exceptions see the DeepLException
-            $fileContent = @file_get_contents($inputFile);
-            if ($fileContent === false) {
-                $error = error_get_last();
-                $cause = $error === null
-                    ? null
-                    : new \ErrorException($error['message'], 0, $error['type'], $error['file'], $error['line']);
-                throw new DeepLException("Failed reading input file $inputFile", 0, $cause);
-            }
+            $fileContent = self::readImportFile($inputFile);
 
             $created = $this->createTranslationMemoryImport(basename($inputFile), strlen($fileContent), $options);
             $jobId = $created->jobId;
@@ -2986,7 +2979,7 @@ class DeepLClient
         $jobId = null;
         $job = null;
         try {
-            $timeout = self::translationMemoryTimeout($options);
+            $timeout = self::translationMemoryTimeout($options, 'translation memory');
             if (file_exists($outputFile)) {
                 throw new DeepLException("File already exists at output file path $outputFile");
             }
@@ -3004,6 +2997,336 @@ class DeepLClient
         } catch (\Throwable $error) {
             throw self::translationMemoryJobException($error, $jobId, $job);
         }
+    }
+
+    /**
+     * Retrieves one page of the example documents of the account, newest first. Only fully imported
+     * documents are listed.
+     * @param int|null $page Page number for pagination, 0-indexed (optional, the API defaults to 0).
+     * @param int|null $pageSize Number of items per page (optional, the API defaults to 10).
+     * @return ExampleDocumentInfo[] The example documents of the page.
+     * @throws DeepLException
+     */
+    public function listExampleDocuments(?int $page = null, ?int $pageSize = null): array
+    {
+        $queryParams = [];
+        if ($page !== null) {
+            $queryParams['page'] = $page;
+        }
+        if ($pageSize !== null) {
+            $queryParams['page_size'] = $pageSize;
+        }
+        $queryString = empty($queryParams) ? '' : '?' . ClientUtils::buildQuery($queryParams);
+
+        $response = $this->client->sendRequestWithBackoff('GET', "/v3/example_documents$queryString");
+        $this->checkStatusCode($response);
+        list(, $content) = $response;
+        return ExampleDocumentInfo::parseList($content);
+    }
+
+    /**
+     * Retrieves a single example document by ID.
+     * @param string|ExampleDocumentInfo $exampleDocument Example document ID or ExampleDocumentInfo.
+     * @return ExampleDocumentInfo Details of the example document.
+     * @throws DeepLException
+     * @throws NotFoundException If the example document is not found.
+     */
+    public function getExampleDocument($exampleDocument): ExampleDocumentInfo
+    {
+        $exampleDocumentId = ExampleDocumentInfo::getExampleDocumentId($exampleDocument);
+        $response = $this->client->sendRequestWithBackoff(
+            'GET',
+            '/v3/example_documents/' . rawurlencode($exampleDocumentId)
+        );
+        $this->checkStatusCode($response);
+        list(, $content) = $response;
+        return ExampleDocumentInfo::parse($content);
+    }
+
+    /**
+     * Deletes the example document with the given ID or ExampleDocumentInfo. Deleting an already
+     * deleted example document succeeds.
+     * @param string|ExampleDocumentInfo $exampleDocument Example document ID or ExampleDocumentInfo.
+     * @throws DeepLException
+     */
+    public function deleteExampleDocument($exampleDocument): void
+    {
+        $exampleDocumentId = ExampleDocumentInfo::getExampleDocumentId($exampleDocument);
+        $response = $this->client->sendRequestWithBackoff(
+            'DELETE',
+            '/v3/example_documents/' . rawurlencode($exampleDocumentId)
+        );
+        $this->checkStatusCode($response);
+    }
+
+    /**
+     * Creates an import job for a new example document.
+     *
+     * The job only declares the file; upload the file itself to the returned upload URL with
+     * uploadExampleDocumentFile(), then poll getExampleDocumentJob() for the outcome. Use
+     * importExampleDocumentFromFilepath() to do all three steps at once.
+     * To avoid creating duplicates, the request is only retried if it was not processed: after HTTP 429,
+     * or a connection failure before the request was sent. With a custom HTTP client, only HTTP 429 is retried.
+     * A failed request throws an exception whose shouldRetry is true only for these failures and for a
+     * response body cut off mid-read.
+     * @param string $fileName Name of the file to import, including its extension, for example
+     *  'newsletter.txt'. The extension decides how the file is read.
+     * @param int $contentLength Size of the file in bytes.
+     * @param array|null $options Request options, see \DeepL\CreateExampleDocumentImportOptions:
+     *  CONTENT_TYPE, DISPLAY_NAME and EXTRA_BODY_PARAMETERS.
+     * @return ExampleDocumentImport The job ID and upload URL.
+     * @throws DeepLException
+     */
+    public function createExampleDocumentImport(
+        string $fileName,
+        int $contentLength,
+        ?array $options = null
+    ): ExampleDocumentImport {
+        $options = $options ?? [];
+        self::checkOptionKeys($options, CreateExampleDocumentImportOptions::class, 'example document');
+        $contentType = $options[CreateExampleDocumentImportOptions::CONTENT_TYPE] ?? null;
+        $displayName = $options[CreateExampleDocumentImportOptions::DISPLAY_NAME] ?? null;
+        if (strlen($fileName) === 0) {
+            throw new \InvalidArgumentException('fileName must be a non-empty string');
+        }
+        if ($contentLength <= 0) {
+            throw new \InvalidArgumentException('contentLength must be greater than 0');
+        }
+
+        $sourceFile = [
+            'file_name' => $fileName,
+            'content_length' => $contentLength,
+        ];
+        if ($contentType !== null) {
+            $sourceFile['content_type'] = $contentType;
+        }
+        $params = ['source_file' => $sourceFile];
+        if ($displayName !== null) {
+            $params['parameters'] = ['display_name' => $displayName];
+        }
+        foreach ($options[CreateExampleDocumentImportOptions::EXTRA_BODY_PARAMETERS] ?? [] as $key => $value) {
+            $params[$key] = $value;
+        }
+
+        $response = $this->client->sendRequestWithBackoff(
+            'POST',
+            '/v3/example_documents/import',
+            [
+                HttpClientWrapper::OPTION_JSON => ClientUtils::encodeJson($params),
+                HttpClientWrapper::OPTION_RETRY_ONLY_UNPROCESSED => true,
+            ]
+        );
+        $this->checkStatusCode($response);
+        list(, $content) = $response;
+        return ExampleDocumentImport::parse($content);
+    }
+
+    /**
+     * Uploads a file to the upload URL of an example document import job, which starts processing.
+     *
+     * Note that the upload URL is a pre-signed storage URL outside the DeepL API, so the
+     * authentication key is not sent with this request.
+     * @param string|ExampleDocumentImport $exampleDocumentImport The import returned by
+     *  createExampleDocumentImport(), or its upload URL.
+     * @param string $fileContent Content of the file.
+     * @param string|null $contentType MIME type of the file, which must match the content type declared
+     *  when the import job was created, if one was. Defaults to 'application/octet-stream' if omitted or null.
+     * @throws DeepLException
+     */
+    public function uploadExampleDocumentFile(
+        $exampleDocumentImport,
+        string $fileContent,
+        ?string $contentType = null
+    ): void {
+        $contentType = $contentType ?? 'application/octet-stream';
+        $uploadUrl = is_string($exampleDocumentImport)
+            ? $exampleDocumentImport
+            : $exampleDocumentImport->uploadUrl;
+        if (strlen($uploadUrl) === 0) {
+            throw new \InvalidArgumentException('uploadUrl must be a non-empty string');
+        }
+
+        $response = $this->storageClient->sendRequestWithBackoff(
+            'PUT',
+            $uploadUrl,
+            [
+                HttpClientWrapper::OPTION_RAW_BODY => $fileContent,
+                HttpClientWrapper::OPTION_HEADERS => ['Content-Type' => $contentType],
+            ]
+        );
+        $this->checkAssetStatusCode($response, 'uploading example document file');
+    }
+
+    /**
+     * Retrieves the status of an example document import job.
+     * @param string|ExampleDocumentJob $job Job ID or ExampleDocumentJob of the job to query.
+     * @return ExampleDocumentJob The current status of the job.
+     * @throws DeepLException
+     * @throws NotFoundException If the job is not found.
+     */
+    public function getExampleDocumentJob($job): ExampleDocumentJob
+    {
+        $jobId = ExampleDocumentJob::getJobId($job);
+        $response = $this->client->sendRequestWithBackoff(
+            'GET',
+            '/v3/example_documents/jobs/' . rawurlencode($jobId)
+        );
+        $this->checkStatusCode($response);
+        list(, $content) = $response;
+        return ExampleDocumentJob::parse($content);
+    }
+
+    /**
+     * Returns when the given example document job completes, or throws an exception if there was
+     * an error communicating with the DeepL API, the job failed or expired, or the timeout expired.
+     *
+     * The job is polled every 5 seconds until its status is 'completed', which returns the job, or
+     * 'failed' or 'expired', which throw a DeepLException with the API's error message.
+     * Any other status, including one this library does not know, keeps polling. A job whose file is
+     * never uploaded does not finish on its own, so pass a timeout when that is a possibility.
+     * @param string|ExampleDocumentJob $job Job ID or ExampleDocumentJob of the job to wait for.
+     * @param array|float|null $options Wait options, see \DeepL\WaitOptions: only TIMEOUT; or the maximum
+     *  time in seconds to wait, as a number. Unset waits without limit. The last sleep between polls is
+     *  shortened so the wait does not run past it.
+     * @return ExampleDocumentJob The completed job.
+     * @throws DeepLException
+     */
+    public function waitUntilExampleDocumentJobDone($job, $options = null): ExampleDocumentJob
+    {
+        $timeout = self::translationMemoryTimeout($options, 'example document');
+        $latest = null;
+        return $this->pollExampleDocumentJob(ExampleDocumentJob::getJobId($job), $timeout, $latest);
+    }
+
+    /**
+     * Polls the job until it is done; $latest is set to each status fetched, so a caller can report it
+     * on failure.
+     * @throws DeepLException
+     */
+    private function pollExampleDocumentJob(
+        string $jobId,
+        ?float $timeout,
+        ?ExampleDocumentJob &$latest
+    ): ExampleDocumentJob {
+        $deadline = $timeout === null ? null : microtime(true) + $timeout;
+        $status = $latest = $this->getExampleDocumentJob($jobId);
+        while (!$status->done() && $status->ok()) {
+            // The job duration is not reported by the API, so just poll equidistantly
+            $secs = 5.0;
+            if ($deadline !== null) {
+                $remaining = $deadline - microtime(true);
+                if ($remaining <= 0) {
+                    throw new DeepLException("Manual timeout of {$timeout}s exceeded for example document job");
+                }
+                $secs = min($secs, $remaining);
+            }
+            usleep((int)round($secs * 1000000));
+            $this->client->logInfo("Rechecking example document job status after sleeping for $secs seconds.");
+            $status = $latest = $this->getExampleDocumentJob($jobId);
+        }
+        if (!$status->ok()) {
+            $result = $status->result();
+            throw new DeepLException(($result === null ? null : $result->errorMessage) ?? 'unknown error');
+        }
+        return $status;
+    }
+
+    /**
+     * Imports a file as a new example document: creates the import job, uploads the file, and waits for
+     * processing to finish.
+     * @param string $inputFile String containing file path of the file to import; its base name is sent
+     *  as the file name.
+     * @param array|null $options Request options, see \DeepL\ImportExampleDocumentOptions: CONTENT_TYPE
+     *  (declared on the import job and used for the upload; unset, none is declared and the file is
+     *  uploaded as 'application/octet-stream'), DISPLAY_NAME (defaults to the file name), TIMEOUT and
+     *  EXTRA_BODY_PARAMETERS.
+     * @return ExampleDocumentJob The completed import job; exampleDocumentId() returns the ID of the new
+     *  example document.
+     * @throws \InvalidArgumentException If no file exists at the input file path, before any request is
+     *  sent; not wrapped.
+     * @throws ExampleDocumentJobException For every other failure, with the cause as the previous exception:
+     *  an invalid option or an empty or unreadable input file before any request (jobId and job null), or a
+     *  failure of the job creation, the upload or the wait; jobId is set once the job was created, job once
+     *  its status was fetched.
+     */
+    public function importExampleDocumentFromFilepath(string $inputFile, ?array $options = null): ExampleDocumentJob
+    {
+        $jobId = null;
+        $job = null;
+        try {
+            $options = $options ?? [];
+            self::checkOptionKeys($options, ImportExampleDocumentOptions::class, 'example document');
+            $timeout = self::translationMemoryTimeout(
+                $options[ImportExampleDocumentOptions::TIMEOUT] ?? null,
+                'example document'
+            );
+            unset($options[ImportExampleDocumentOptions::TIMEOUT]);
+        } catch (\Throwable $error) {
+            throw self::exampleDocumentJobException($error, null, null);
+        }
+        if (!file_exists($inputFile)) {
+            throw new \InvalidArgumentException("File does not exist at input file path $inputFile");
+        }
+        try {
+            $fileContent = self::readImportFile($inputFile);
+
+            $created = $this->createExampleDocumentImport(basename($inputFile), strlen($fileContent), $options);
+            $jobId = $created->jobId;
+            $this->uploadExampleDocumentFile(
+                $created,
+                $fileContent,
+                $options[ImportExampleDocumentOptions::CONTENT_TYPE] ?? null
+            );
+            return $this->pollExampleDocumentJob($jobId, $timeout, $job);
+        } catch (\Throwable $error) {
+            throw self::exampleDocumentJobException($error, $jobId, $job);
+        }
+    }
+
+    /**
+     * Wraps a failure of the example document file helper, copying httpStatusCode and shouldRetry from a
+     * DeepLException cause.
+     */
+    private static function exampleDocumentJobException(
+        \Throwable $error,
+        ?string $jobId,
+        ?ExampleDocumentJob $job
+    ): ExampleDocumentJobException {
+        $exception = new ExampleDocumentJobException(
+            $error->getMessage() ?: 'unknown error',
+            $error->getCode(),
+            $error,
+            $jobId,
+            $job
+        );
+        if ($error instanceof DeepLException) {
+            $exception->httpStatusCode = $error->httpStatusCode;
+            $exception->shouldRetry = $error->shouldRetry;
+        }
+        return $exception;
+    }
+
+
+    /**
+     * Reads the input file of an import file helper.
+     * @throws DeepLException If the file is a directory or cannot be read.
+     */
+    private static function readImportFile(string $inputFile): string
+    {
+        if (is_dir($inputFile) || !is_readable($inputFile)) {
+            throw new DeepLException("Failed reading input file $inputFile: the file is not readable");
+        }
+        error_clear_last();
+        // Suppressed so error handlers that turn warnings into exceptions see the DeepLException
+        $fileContent = @file_get_contents($inputFile);
+        if ($fileContent === false) {
+            $error = error_get_last();
+            $cause = $error === null
+                ? null
+                : new \ErrorException($error['message'], 0, $error['type'], $error['file'], $error['line']);
+            throw new DeepLException("Failed reading input file $inputFile", 0, $cause);
+        }
+        return $fileContent;
     }
 
     /**
@@ -3066,14 +3389,15 @@ class DeepLClient
     /**
      * Returns the timeout in seconds of a wait helper, from a number or a WaitOptions array.
      * @param array|float|int|null $timeout
+     * @param string $resource Resource name for the error message, for example 'translation memory'.
      * @throws \InvalidArgumentException For a wait option key other than TIMEOUT.
      */
-    private static function translationMemoryTimeout($timeout): ?float
+    private static function translationMemoryTimeout($timeout, string $resource): ?float
     {
         if (is_array($timeout)) {
             foreach (array_keys($timeout) as $key) {
                 if ($key !== WaitOptions::TIMEOUT) {
-                    throw new \InvalidArgumentException("Unknown translation memory wait option: $key");
+                    throw new \InvalidArgumentException("Unknown $resource wait option: $key");
                 }
             }
             $timeout = $timeout[WaitOptions::TIMEOUT] ?? null;

@@ -31,7 +31,9 @@ class TranslationCustomizations
      */
     public $translationMemories;
 
-    /** @var string[]|null Example document IDs. */
+    /**
+     * @var array|null Example documents; each element an example document ID or an ExampleDocumentInfo.
+     */
     public $exampleDocumentIds;
 
     /**
@@ -46,7 +48,7 @@ class TranslationCustomizations
      * @param string|StyleRuleInfo|null $styleRule Style rule ID or StyleRuleInfo.
      * @param string[]|null $customInstructions Custom instructions.
      * @param TranslationMemoryCustomization[]|null $translationMemories Translation memories.
-     * @param string[]|null $exampleDocumentIds Example document IDs.
+     * @param array|null $exampleDocumentIds Example document IDs or ExampleDocumentInfos.
      * @param string|null $onNoMatch See OnNoMatch.
      */
     public function __construct(

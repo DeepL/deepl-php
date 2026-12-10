@@ -9,6 +9,7 @@ namespace DeepL\Offline;
 use DeepL\CustomizationsConflictException;
 use DeepL\DeepLClient;
 use DeepL\DeepLException;
+use DeepL\ExampleDocumentInfo;
 use DeepL\Formality;
 use DeepL\GlossaryInfo;
 use DeepL\InvalidContentException;
@@ -570,6 +571,21 @@ class TranslateTextTest extends OfflineTestCase
             '"translation_memories":[{"id":"tm1","threshold":80},{"id":"tm2"}],' .
             '"example_document_ids":["doc1","doc2"],"on_no_match":"skip"}',
             json_encode(json_decode((string)$this->request()->getBody())->customizations)
+        );
+    }
+
+    public function testSendsTheIdOfExampleDocumentInfoCustomizations(): void
+    {
+        $this->reply(self::REPLY);
+        $document = new ExampleDocumentInfo('ed1', 'Doc', 'de');
+
+        $this->makeDeepLClient()->translateText('Hello', null, 'de', [
+            TranslateTextOptions::CUSTOMIZATIONS => new TranslationCustomizations(null, null, null, null, [$document]),
+        ]);
+
+        $this->assertStringContainsString(
+            '"customizations":{"example_document_ids":["ed1"]}',
+            (string)$this->request()->getBody()
         );
     }
 

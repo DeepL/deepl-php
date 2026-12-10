@@ -223,7 +223,8 @@ using the following keys:
       a translation memory ID or `TranslationMemoryInfo` and an optional threshold.
       One threshold applies to all: set it on the first entry or give every entry
       the same value.
-    - `exampleDocumentIds`: an array of example document IDs.
+    - `exampleDocumentIds`: an array of example documents, each an example
+      document ID or an `ExampleDocumentInfo`.
     - `onNoMatch`: what happens to a text when a glossary has no dictionary for its
       language pair: `OnNoMatch::FAIL` (`'fail'`, the API default) rejects the
       request, `OnNoMatch::SKIP` (`'skip'`) translates it without that glossary.
@@ -477,6 +478,9 @@ of the import or export job, set as soon as the job was created, and its `job`
 is the last `TranslationMemoryJob` status the helper fetched, `null` before the
 first status check. Both are `null` for a failure before the job was created. See
 [Importing a translation memory](#importing-a-translation-memory).
+`importExampleDocumentFromFilepath()` wraps its failures the same way in an
+`ExampleDocumentJobException`, see
+[Importing an example document](#importing-an-example-document).
 
 `translateDocument()` wraps multiple API calls: uploading, polling status until
 the translation is complete, and downloading. If your application needs to
@@ -1494,6 +1498,99 @@ $deeplClient->translateDocument(
         'translation_memory' => 'tm-example-id-0001',
         'translation_memory_threshold' => 80,
     ]
+);
+```
+
+### Example documents
+
+Example documents are documents in your own style that DeepL uses as a
+reference when translating into their language. Example documents are managed on
+your account, each with a name and a uniquely-assigned ID. Only fully imported
+documents exist as example documents; their content cannot be retrieved.
+
+#### Importing an example document
+
+`importExampleDocumentFromFilepath()` imports a file as a new example document:
+it creates the import job, uploads the file, and waits for processing to finish.
+The extension of the file name decides how the file is read. The returned
+`ExampleDocumentJob` carries the ID of the new example document in
+`exampleDocumentId()`. The second argument is an options array with the
+`ImportExampleDocumentOptions` keys `DISPLAY_NAME` (name of the new example
+document, defaults to the file name), `CONTENT_TYPE` (MIME type of the file,
+declared on the import job and used for the upload; unset, none is declared and
+the file is uploaded as `'application/octet-stream'`), `TIMEOUT` (maximum time
+in seconds to wait) and `EXTRA_BODY_PARAMETERS` (added last to the JSON body of
+the import request).
+If no file exists at the input file path, it throws an
+`InvalidArgumentException` before sending any request. Every other failure
+throws an `ExampleDocumentJobException`: an invalid option or an empty or
+unreadable file before any request, with `jobId` and `job` `null`; a failure of
+the job creation, the upload or the wait with `jobId` set once the job was
+created, and `job` set to the last status fetched (still `null` if the upload
+fails). `skippedChunkCount` of the job result is the number of passages that
+were not stored; a non-zero value does not mean the import failed.
+
+```php
+$job = $deeplClient->importExampleDocumentFromFilepath('/path/to/newsletter.txt', [
+    ImportExampleDocumentOptions::DISPLAY_NAME => 'Member newsletter',
+    ImportExampleDocumentOptions::TIMEOUT => 300,
+]);
+echo "Created example document {$job->exampleDocumentId()}\n";
+```
+
+The three steps are also available separately. `createExampleDocumentImport()`
+takes the file name, its size in bytes and an options array with the
+`CreateExampleDocumentImportOptions` keys `CONTENT_TYPE`, `DISPLAY_NAME` and
+`EXTRA_BODY_PARAMETERS`, and returns an upload URL that the file must be
+uploaded to with `uploadExampleDocumentFile()` (its optional third argument is
+the MIME type, `'application/octet-stream'` if omitted or `null`). The upload
+URL is a pre-signed storage URL outside the DeepL API, so your authentication
+key is not sent to it. `getExampleDocumentJob()` reports the job status, and
+`waitUntilExampleDocumentJobDone()` polls it every 5 seconds until it is
+`completed`, throwing a `DeepLException` with the API's error message if it is
+`failed` or `expired`. Pass a timeout in seconds, or
+`[WaitOptions::TIMEOUT => seconds]`, as its second argument to bound the wait.
+The known status values are the `ExampleDocumentJobStatus` constants; any other
+value is kept as a string.
+
+```php
+$fileContent = file_get_contents('/path/to/newsletter.txt');
+$created = $deeplClient->createExampleDocumentImport('newsletter.txt', strlen($fileContent), [
+    CreateExampleDocumentImportOptions::DISPLAY_NAME => 'Member newsletter',
+]);
+$deeplClient->uploadExampleDocumentFile($created, $fileContent);
+$job = $deeplClient->waitUntilExampleDocumentJobDone($created->jobId, [WaitOptions::TIMEOUT => 300]);
+```
+
+#### Listing, getting and deleting example documents
+
+`listExampleDocuments()` returns one page of `ExampleDocumentInfo` objects,
+newest first. It accepts the optional parameters `page` (0-indexed, default 0)
+and `pageSize` (default 10). `getExampleDocument()` and
+`deleteExampleDocument()` take an example document ID or an
+`ExampleDocumentInfo` object. Deleting an example document that was already
+deleted succeeds.
+
+```php
+foreach ($deeplClient->listExampleDocuments(0, 25) as $document) {
+    echo "{$document->name} ({$document->exampleDocumentId}): {$document->sourceLanguage}\n";
+}
+$document = $deeplClient->getExampleDocument('YOUR_EXAMPLE_DOCUMENT_ID');
+$deeplClient->deleteExampleDocument($document);
+```
+
+#### Using an example document for translation
+
+Set `exampleDocumentIds` of the `customizations` option to example document IDs
+or `ExampleDocumentInfo` objects. An example document applies to translations
+into its `sourceLanguage`.
+
+```php
+$result = $deeplClient->translateText(
+    'Thank you for your support.',
+    'en',
+    $document->sourceLanguage,
+    ['customizations' => new TranslationCustomizations(exampleDocumentIds: [$document])]
 );
 ```
 
