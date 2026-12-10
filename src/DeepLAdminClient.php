@@ -111,16 +111,8 @@ class DeepLAdminClient
     }
 
     /**
-     * Retrieves paginated usage statistics per language pair for the given UTC date range, both days included.
-     * The start date must be at most 63 days in the past; pass a report's nextPage as $page for the next page.
-     * @param DateTimeInterface|string $startDate Start date, as "YYYY-MM-DD" or a DateTimeInterface (UTC date used).
-     * @param DateTimeInterface|string $endDate End date, in the same format as $startDate.
-     * @param string|null $groupBy Comma-separated dimensions to group by, see LanguagePairUsageGroupBy.
-     * @param string|null $aggregateBy Aggregate over the whole period or by day, see CustomTagUsageAggregateBy.
-     * @param int|null $page Page number to retrieve.
-     * @return LanguagePairUsageReport
-     * @throws \InvalidArgumentException If a date is invalid, checked before any request is sent.
-     * @throws DeepLException If the request fails.
+     * Retrieves paginated usage per language pair for UTC dates ("YYYY-MM-DD" or DateTimeInterface), both included.
+     * The start date must be at most 63 days ago; see LanguagePairUsageGroupBy and CustomTagUsageAggregateBy.
      */
     public function getLanguagePairUsageAnalytics(
         $startDate,
