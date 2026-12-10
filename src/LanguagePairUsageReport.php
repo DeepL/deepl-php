@@ -14,10 +14,7 @@ use DateTimeZone;
  */
 class LanguagePairUsageReport
 {
-    /**
-     * @var string[] Dimensions the usage is grouped by, as returned by the API, for example ["key"]. Empty if the
-     * request had no groupBy.
-     */
+    /** @var string[] Dimensions the usage is grouped by, for example ["key"]. Empty without groupBy. */
     public $groupBy;
 
     /** @var string|null Aggregation used for the report, as returned by the API, for example "day". */
@@ -32,10 +29,7 @@ class LanguagePairUsageReport
     /** @var int|null Page number to request the next page, or null if this is the last page. */
     public $nextPage;
 
-    /**
-     * @var LanguagePairUsage[] Usage entries per language pair. Empty for accounts without language pair-level
-     * data.
-     */
+    /** @var LanguagePairUsage[] Usage entries per language pair. Empty without language pair-level data. */
     public $languagePairUsages;
 
     public function __construct(

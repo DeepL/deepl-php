@@ -111,19 +111,12 @@ class DeepLAdminClient
     }
 
     /**
-     * Retrieves usage statistics per source and target language pair within the given date range. Results are
-     * paginated; pass the nextPage value of a report as $page to retrieve the following page.
-     * Dates are UTC calendar days, and both the start and the end day are included. The API requires the start
-     * date to be no later than the current UTC day and at most 63 days in the past; data runs up to the previous
-     * UTC day. Accounts without language pair-level data get a report with no usage entries.
-     * @param DateTimeInterface|string $startDate Start date of the report, as a "YYYY-MM-DD" string such as
-     * "2025-09-29", or as a DateTimeInterface, of which the UTC date of that moment is used:
-     * 2026-10-20T00:00+02:00 is sent as 2026-10-19. The caller's object is not modified.
-     * @param DateTimeInterface|string $endDate End date of the report, in the same format as $startDate.
-     * @param string|null $groupBy Comma-separated dimensions to group the usage by, see LanguagePairUsageGroupBy.
-     * The value is sent to the API as given.
-     * @param string|null $aggregateBy Aggregate the usage over the whole period or by day, see
-     * CustomTagUsageAggregateBy. The value is sent to the API as given.
+     * Retrieves paginated usage statistics per language pair for the given UTC date range, both days included.
+     * The start date must be at most 63 days in the past; pass a report's nextPage as $page for the next page.
+     * @param DateTimeInterface|string $startDate Start date, as "YYYY-MM-DD" or a DateTimeInterface (UTC date used).
+     * @param DateTimeInterface|string $endDate End date, in the same format as $startDate.
+     * @param string|null $groupBy Comma-separated dimensions to group by, see LanguagePairUsageGroupBy.
+     * @param string|null $aggregateBy Aggregate over the whole period or by day, see CustomTagUsageAggregateBy.
      * @param int|null $page Page number to retrieve.
      * @return LanguagePairUsageReport
      * @throws \InvalidArgumentException If a date is invalid, checked before any request is sent.

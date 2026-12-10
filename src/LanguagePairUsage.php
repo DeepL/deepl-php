@@ -20,15 +20,10 @@ class LanguagePairUsage
     /** @var string Target language code. */
     public $targetLanguage;
 
-    /**
-     * @var string|null Masked API key, present when grouped by key. "-" for keys no longer on the account.
-     */
+    /** @var string|null Masked API key, present when grouped by key. "-" for keys no longer on the account. */
     public $apiKey;
 
-    /**
-     * @var string|null Label of the API key, present when grouped by key. "unknown" for keys no longer on the
-     * account.
-     */
+    /** @var string|null Label of the API key, present when grouped by key. "unknown" for removed keys. */
     public $apiKeyLabel;
 
     /** @var DateTime|null Day of the usage, present when aggregated by day. */
