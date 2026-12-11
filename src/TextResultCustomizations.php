@@ -28,14 +28,22 @@ class TextResultCustomizations
     /** @var bool|null True if the translation memories were too large to search in full. */
     public $translationMemorySearchCapped;
 
+    /**
+     * @var TranslationMemoryMatch[]|null Translation memory segments used in the translation of this text; empty
+     * if none was used. Returned when the request sets TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES.
+     */
+    public $translationMemoryMatches;
+
     public function __construct(
         ?array $glossaryIds,
         ?array $skippedTranslationMemories,
-        ?bool $translationMemorySearchCapped
+        ?bool $translationMemorySearchCapped,
+        ?array $translationMemoryMatches = null
     ) {
         $this->glossaryIds = $glossaryIds;
         $this->skippedTranslationMemories = $skippedTranslationMemories;
         $this->translationMemorySearchCapped = $translationMemorySearchCapped;
+        $this->translationMemoryMatches = $translationMemoryMatches;
     }
 
     /**
@@ -50,6 +58,7 @@ class TextResultCustomizations
         $glossaryIds = $json['glossary_ids'] ?? null;
         $skipped = $json['skipped_translation_memories'] ?? null;
         $capped = $json['translation_memory_search_capped'] ?? null;
+        $matches = $json['translation_memory_matches'] ?? null;
         return new TextResultCustomizations(
             is_array($glossaryIds) ? array_values(array_filter($glossaryIds, 'is_string')) : null,
             is_array($skipped) ? array_values(array_map(function ($entry): SkippedTranslationMemory {
@@ -60,7 +69,8 @@ class TextResultCustomizations
                     is_string($reason) ? $reason : null
                 );
             }, $skipped)) : null,
-            is_bool($capped) ? $capped : null
+            is_bool($capped) ? $capped : null,
+            is_array($matches) ? array_values(array_map([TranslationMemoryMatch::class, 'fromJson'], $matches)) : null
         );
     }
 }

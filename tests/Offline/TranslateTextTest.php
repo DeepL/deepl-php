@@ -22,12 +22,14 @@ use DeepL\StyleProfile;
 use DeepL\StyleRuleInfo;
 use DeepL\TagHandlingMode;
 use DeepL\TagHandlingVersion;
+use DeepL\TextRange;
 use DeepL\TextResult;
 use DeepL\TextResultCustomizations;
 use DeepL\TranslateTextOptions;
 use DeepL\TranslationCustomizations;
 use DeepL\TranslationMemoryCustomization;
 use DeepL\TranslationMemoryInfo;
+use DeepL\TranslationMemoryMatch;
 
 class TranslateTextTest extends OfflineTestCase
 {
@@ -749,6 +751,80 @@ class TranslateTextTest extends OfflineTestCase
                 return [$result->text, $result->detectedSourceLang, $result->billedCharacters];
             }, $results)
         );
+    }
+
+    public function testSendsShowTranslationMemoryMatchesOnlyWhenSet(): void
+    {
+        $this->reply(self::REPLY);
+        $this->reply(self::REPLY);
+        $this->reply(self::REPLY);
+        $deeplClient = $this->makeDeepLClient();
+
+        $deeplClient->translateText('Hello', null, 'de', [
+            TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES => true,
+        ]);
+        $deeplClient->translateText('Hello', null, 'de', [
+            TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES => false,
+        ]);
+        $deeplClient->translateText('Hello', null, 'de');
+
+        $this->assertTrue($this->jsonBody(0)['show_translation_memory_matches']);
+        $this->assertFalse($this->jsonBody(1)['show_translation_memory_matches']);
+        $this->assertArrayNotHasKey('show_translation_memory_matches', $this->jsonBody(2));
+    }
+
+    public function testSendsShowTranslationMemoryMatchesWithCustomizationsAndStyleProfile(): void
+    {
+        $this->reply(self::REPLY);
+        $this->reply(self::REPLY);
+        $deeplClient = $this->makeDeepLClient();
+
+        $deeplClient->translateText('Hello', null, 'de', [
+            TranslateTextOptions::CUSTOMIZATIONS => new TranslationCustomizations(
+                null,
+                null,
+                null,
+                [new TranslationMemoryCustomization('tm1')]
+            ),
+            TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES => true,
+        ]);
+        $deeplClient->translateText('Hello', null, 'de', [
+            TranslateTextOptions::STYLE_PROFILE => 'spid',
+            TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES => true,
+        ]);
+
+        $first = $this->jsonBody(0);
+        $this->assertTrue($first['show_translation_memory_matches']);
+        $this->assertSame([['id' => 'tm1']], $first['customizations']['translation_memories']);
+        $second = $this->jsonBody(1);
+        $this->assertTrue($second['show_translation_memory_matches']);
+        $this->assertSame('spid', $second['style_profile_id']);
+    }
+
+    public function testParsesTranslationMemoryMatches(): void
+    {
+        $this->reply('{"translations":[' .
+            '{"text":"Hallo Welt","detected_source_language":"EN","billed_characters":11,' .
+            '"customizations":{"translation_memory_matches":[{"translation_memory_id":"tm1","segment_id":"s1",' .
+            '"match_score":87.5,"text_ranges":[{"start":0,"end":5},{"start":6,"end":10}],"unknown":1}]}},' .
+            '{"text":"Tag","detected_source_language":"EN","billed_characters":3,' .
+            '"customizations":{"translation_memory_matches":[{"translation_memory_id":"tm1","segment_id":"s2",' .
+            '"match_score":100}]}},' .
+            '{"text":"Nacht","detected_source_language":"EN","billed_characters":5,' .
+            '"customizations":{"translation_memory_matches":[]}},' .
+            '{"text":"Morgen","detected_source_language":"EN","billed_characters":7,"customizations":{}}]}');
+
+        $results = $this->makeDeepLClient()->translateText(['Hello world', 'Day', 'Night', 'Morning'], null, 'de');
+
+        $this->assertEquals(
+            [new TranslationMemoryMatch('tm1', 's1', 87.5, [new TextRange(0, 5), new TextRange(6, 10)])],
+            $results[0]->customizations->translationMemoryMatches
+        );
+        $second = $results[1]->customizations->translationMemoryMatches[0];
+        $this->assertNull($second->textRanges);
+        $this->assertSame(100.0, $second->matchScore);
+        $this->assertSame([], $results[2]->customizations->translationMemoryMatches);
+        $this->assertNull($results[3]->customizations->translationMemoryMatches);
     }
 
     public function testParsesInvalidUtf8AsReplacementCharacter(): void

@@ -41,8 +41,9 @@ class TextResult
 
     /**
      * @var TextResultCustomizations|null Customizations applied to this text, or null if the response did not
-     * include them.
+     * include them. Returned for the customizations option and for SHOW_TRANSLATION_MEMORY_MATCHES.
      * @see TranslateTextOptions::CUSTOMIZATIONS
+     * @see TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES
      */
     public $customizations;
 

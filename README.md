@@ -142,8 +142,10 @@ corresponding to your input text(s). `TextResult` has the following properties:
 - `tagHandlingVersion` is the version of the tag handling algorithm used (see
   `TagHandlingVersion`), or `null` if the response does not include it.
 - `customizations` is a `TextResultCustomizations` describing how the
-  `customizations` option was applied to this text, or `null` if the response
-  does not include it. Its properties are `null` when not returned:
+  `customizations` option was applied to this text and, with
+  `show_translation_memory_matches`, which translation memory segments were
+  used, or `null` if the response does not include it. Its properties are
+  `null` when not returned:
   - `glossaryIds`: IDs of the glossaries applied to this text; empty if every
     glossary was skipped. Returned when `onNoMatch` is set with a glossary.
   - `skippedTranslationMemories`: `SkippedTranslationMemory` objects
@@ -151,6 +153,13 @@ corresponding to your input text(s). `TextResult` has the following properties:
     this text, when several are listed.
   - `translationMemorySearchCapped`: `true` if the translation memories were
     too large to search in full.
+  - `translationMemoryMatches`: `TranslationMemoryMatch` objects for the
+    translation memory segments used in this text (empty if none was used),
+    when `show_translation_memory_matches` is set. Each has
+    `translationMemoryId`, `segmentId`, `matchScore` (a float up to 100) and
+    `textRanges`: `TextRange` objects (`start`, `end`) marking the parts of
+    `text` that come from the segment, as half-open ranges of Unicode code
+    points (use `mb_substr()`); `null` when `tag_handling` is set.
 
 ```php
 // Translate text into a target language, in this case, French:
@@ -262,6 +271,12 @@ using the following keys:
 -   `translation_memory_threshold`: deprecated in favour of `customizations`. An integer from 0 to 100 controlling the
     minimum matching percentage for translation memory matches. We recommend
     a minimum threshold of 75%.
+-   `show_translation_memory_matches`: set to `true` to return the translation
+    memory segments used for each text in
+    `$result->customizations->translationMemoryMatches`. Requires a translation
+    memory in the request (`customizations`, `translation_memory` or a
+    `style_profile` that links one); otherwise the API rejects the request.
+    Can be combined with `customizations` and `style_profile`.
 -   `model_type`: specifies the type of translation model to use, options are
     (constants in `ModelType`):
     - `'quality_optimized'`: use a translation model that maximizes translation quality, at

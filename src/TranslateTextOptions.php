@@ -151,6 +151,14 @@ class TranslateTextOptions
      */
     public const TRANSLATION_MEMORY_THRESHOLD = 'translation_memory_threshold';
 
+    /** Set to true to return, for each text, the translation memory segments used in the translation, in
+     *  TextResultCustomizations::$translationMemoryMatches; default is false. Requires a translation memory in the
+     *  request, through TRANSLATION_MEMORY, CUSTOMIZATIONS or a STYLE_PROFILE that links one; the API rejects
+     *  the request otherwise. Can be combined with CUSTOMIZATIONS and STYLE_PROFILE.
+     *  @see TextResultCustomizations::$translationMemoryMatches
+     */
+    public const SHOW_TRANSLATION_MEMORY_MATCHES = 'show_translation_memory_matches';
+
     /** Set to a TranslationCustomizations to apply glossaries, a style rule, custom instructions, translation
      *  memories and example documents to the translation. Only its set fields are sent.
      *  Cannot be combined with GLOSSARY, GLOSSARY_IDS, STYLE_RULE, STYLE_PROFILE, TRANSLATION_MEMORY,

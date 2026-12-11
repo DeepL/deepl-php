@@ -809,6 +809,10 @@ class DeepLClient
             $params[TranslateTextOptions::OUTLINE_DETECTION] =
                 (bool)$options[TranslateTextOptions::OUTLINE_DETECTION];
         }
+        if (isset($options[TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES])) {
+            $params[TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES] =
+                (bool)$options[TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES];
+        }
         if (isset($options[TranslateTextOptions::CONTEXT])) {
             $params[TranslateTextOptions::CONTEXT] = $options[TranslateTextOptions::CONTEXT];
         }

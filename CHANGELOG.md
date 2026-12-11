@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Added the `TranslateTextOptions::SHOW_TRANSLATION_MEMORY_MATCHES` option of
+  `translateText()` and `TextResultCustomizations::$translationMemoryMatches`,
+  the translation memory segments used for each text, with the new classes
+  `TranslationMemoryMatch` and `TextRange`.
 - Added the `TranslateTextOptions::CUSTOMIZATIONS` option of `translateText()`,
   set to a `TranslationCustomizations` (glossaries, style rule, custom
   instructions, translation memories as `TranslationMemoryCustomization`,
