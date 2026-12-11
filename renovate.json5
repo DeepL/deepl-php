@@ -6,4 +6,13 @@
   extends: [
     "local>deepl-org/deepl/backend/oss-client-libs/ci-libs-for-client-libraries:renovate-client-libraries.json5",
   ],
+  // Virtual packages: any PSR-18/PSR-17 implementation satisfies them, there is nothing to look up.
+  ignoreDeps: ["psr/http-client-implementation", "psr/http-factory-implementation"],
+  packageRules: [
+    {
+      description: "PHPUnit 10 and later need PHP 8.1+, above the library's PHP 8.0 floor",
+      matchPackageNames: ["phpunit/phpunit"],
+      allowedVersions: "<10",
+    },
+  ],
 }
