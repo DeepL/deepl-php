@@ -4,10 +4,15 @@ include:
   - project: '${CI_PROJECT_NAMESPACE}/ci-libs-for-client-libraries'
     file:
       - '/${CI_PROJECT_NAME}/.gitlab-ci.yml'
-  - project: 'deepl-org/deepl/devex/gitlab-ci-lib'
-    file:
-      - '/templates/.buildkit.yml'
-      - '/templates/.secret-detection.yml'
+  - component: $CI_SERVER_FQDN/deepl-org/deepl/ci/ci-catalog/buildkit@8
+    inputs:
+      job_name: build image
+      stage: build
+      image: ${DOCKER_IMAGE}:latest
+      extra_args: "--opt build-arg:PHP_VERSION=${PHP_VERSION}"
+  - component: $CI_SERVER_FQDN/deepl-org/deepl/ci/ci-catalog/secret-detection@8
+    inputs:
+      job_name: secret_detection
 
 variables:
   DOCKER_IMAGE_PREFIX: ${CONTAINER_REGISTRY}/deepl/${HARBOR_REGISTRY_PROJECT}/${CI_PROJECT_NAME}-build
@@ -48,12 +53,9 @@ before_script:
 # stage: build ---------------------
 
 build image:
-  stage: build
-  extends: .buildkit
   variables:
     DOCKER_IMAGE: ${DOCKER_IMAGE_PREFIX}_${PHP_VERSION}
-    BUILDKIT_IMAGE: ${DOCKER_IMAGE}:latest
-    BUILDKIT_EXTRA_ARGS: "--opt build-arg:PHP_VERSION=${PHP_VERSION}"
+  tags: []
   parallel:
     matrix:
       - PHP_VERSION: "8.5-alpine"
@@ -101,11 +103,11 @@ license_check_manual:
     - if: $CI_PIPELINE_SOURCE != "schedule"
 
 secret_detection:
-  extends: .secret-detection
   stage: check
-  image: !reference [.secret-detection, image]
   before_script:
     - echo "overriding default before_script..."
+  variables:
+    SECRET_DETECTION_DISABLED: "false"
   rules:
     - if: $CI_MERGE_REQUEST_ID
 
