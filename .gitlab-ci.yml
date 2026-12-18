@@ -55,7 +55,6 @@ before_script:
 build image:
   variables:
     DOCKER_IMAGE: ${DOCKER_IMAGE_PREFIX}_${PHP_VERSION}
-  tags: []
   parallel:
     matrix:
       - PHP_VERSION: "8.5-alpine"
