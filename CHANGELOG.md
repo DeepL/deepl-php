@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Added the `TranslateDocumentOptions::TRANSLATION_MEMORY_IDS` and
+  `TranslateDocumentOptions::CUSTOM_INSTRUCTIONS` options of document
+  translation: up to 5 translation memories (IDs or `TranslationMemoryInfo`)
+  and custom instructions. `TRANSLATION_MEMORY_THRESHOLD` now also works with
+  a non-empty `TRANSLATION_MEMORY_IDS` instead of `TRANSLATION_MEMORY`.
 
 ## [2.2.0] - 2026-12-11
 ### Added

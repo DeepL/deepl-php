@@ -336,6 +336,96 @@ class TranslateDocumentTest extends OfflineTestCase
         );
     }
 
+    public function testSendsTranslationMemoryIdsAndCustomInstructions(): void
+    {
+        $tm = new TranslationMemoryInfo('tm2', 'name', 'en', ['de'], 1);
+        // Gaps in the keys must not turn the JSON array into an object
+        $instructions = [0 => 'Use a friendly, diplomatic tone', 2 => 'Write "Grüße", not "Hallo"'];
+        $this->reply(self::UPLOAD_REPLY);
+
+        $this->makeDeepLClient()->translateDocumentUpload(Fixtures::tempFile('input.txt', 'Hello'), 'en', 'de', [
+            TranslateDocumentOptions::TRANSLATION_MEMORY_IDS => ['tm1', $tm],
+            TranslateDocumentOptions::CUSTOM_INSTRUCTIONS => $instructions,
+        ]);
+
+        $this->assertTranslationMemoryIdsAndCustomInstructions('tm1,tm2', array_values($instructions));
+    }
+
+    public function testTranslateDocumentSendsTranslationMemoryIdsAndCustomInstructions(): void
+    {
+        $output = Fixtures::tempDir() . '/output.txt';
+        $this->reply(self::UPLOAD_REPLY);
+        $this->reply(['document_id' => 'doc1', 'status' => 'done']);
+        $this->mock->append(new Response(200, [], 'Hallo'));
+
+        $this->makeDeepLClient()->translateDocument(Fixtures::tempFile('input.txt', 'Hello'), $output, 'en', 'de', [
+            TranslateDocumentOptions::TRANSLATION_MEMORY_IDS => ['tm1', 'tm2'],
+            TranslateDocumentOptions::CUSTOM_INSTRUCTIONS => ['Be brief, please'],
+        ]);
+
+        $this->assertTranslationMemoryIdsAndCustomInstructions('tm1,tm2', ['Be brief, please']);
+    }
+
+    public function testSendsThresholdWithOnlyTranslationMemoryIds(): void
+    {
+        $this->reply(self::UPLOAD_REPLY);
+
+        $this->makeDeepLClient()->translateDocumentUpload(Fixtures::tempFile('input.txt', 'Hello'), 'en', 'de', [
+            TranslateDocumentOptions::TRANSLATION_MEMORY_IDS => ['tm1', 'tm2'],
+            TranslateDocumentOptions::TRANSLATION_MEMORY_THRESHOLD => 90,
+        ]);
+
+        $this->assertMultipart([
+            'target_lang' => 'de',
+            'source_lang' => 'en',
+            'translation_memory_ids' => 'tm1,tm2',
+            'translation_memory_threshold' => '90',
+        ], 'input.txt');
+    }
+
+    public function testOmitsEmptyTranslationMemoryIdsAndCustomInstructions(): void
+    {
+        $this->reply(self::UPLOAD_REPLY);
+
+        $this->makeDeepLClient()->translateDocumentUpload(Fixtures::tempFile('input.txt', 'Hello'), 'en', 'de', [
+            TranslateDocumentOptions::TRANSLATION_MEMORY_IDS => [],
+            TranslateDocumentOptions::CUSTOM_INSTRUCTIONS => [],
+        ]);
+
+        $this->assertMultipart(['target_lang' => 'de', 'source_lang' => 'en'], 'input.txt');
+    }
+
+    public function testThrowsWhenThresholdHasEmptyTranslationMemoryIds(): void
+    {
+        try {
+            $this->makeDeepLClient()->translateDocumentUpload(Fixtures::tempFile('input.txt', 'Hello'), 'en', 'de', [
+                TranslateDocumentOptions::TRANSLATION_MEMORY_IDS => [],
+                TranslateDocumentOptions::TRANSLATION_MEMORY_THRESHOLD => 90,
+            ]);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame(
+                'translation_memory_threshold requires translation_memory or translation_memory_ids',
+                $e->getMessage()
+            );
+        }
+        $this->assertRequestCount(0);
+    }
+
+    /**
+     * Asserts that the upload request sends translation_memory_ids and custom_instructions once each, the IDs
+     * with their exact value and the instructions as a JSON array of the given strings.
+     */
+    private function assertTranslationMemoryIdsAndCustomInstructions(string $ids, array $instructions): void
+    {
+        $body = (string)$this->request()->getBody();
+        $pattern = '/name="%s"\r\n\r\n(.*?)\r\n--/s';
+        $this->assertSame(1, preg_match_all(sprintf($pattern, 'translation_memory_ids'), $body, $idValues));
+        $this->assertSame($ids, $idValues[1][0]);
+        $this->assertSame(1, preg_match_all(sprintf($pattern, 'custom_instructions'), $body, $instructionValues));
+        $this->assertSame($instructions, json_decode($instructionValues[1][0], true, 512, \JSON_THROW_ON_ERROR));
+    }
+
     public function testRetriesUploadOnTooManyRequests(): void
     {
         $this->useFakeClock();

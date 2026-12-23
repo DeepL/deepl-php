@@ -553,9 +553,20 @@ so the options below are not deprecated here:
 -   `translation_memory`: same as in [Text translation options](#text-translation-options).
     Specify a translation memory to use for the document translation, either as a
     translation memory ID string or a `TranslationMemoryInfo` object.
+-   `translation_memory_ids`: an array of up to 5 translation memories to use for the
+    document translation, each a translation memory ID string or a `TranslationMemoryInfo`
+    object. Each segment is compared against all of them and the best match is applied;
+    the order of the list does not set a priority. The API leaves out translation memories
+    it cannot use, without an error. Cannot be combined with `translation_memory` or
+    `style_profile`; the API rejects such a request. An empty array is not sent.
 -   `translation_memory_threshold`: same as in [Text translation options](#text-translation-options).
     An integer from 0 to 100 controlling the minimum matching percentage for translation
-    memory matches.
+    memory matches. Requires `translation_memory` or a non-empty `translation_memory_ids`,
+    and applies to every translation memory listed.
+-   `custom_instructions`: an array of strings with instructions to customize the
+    translation, for example `['Use a friendly, diplomatic tone']`. Up to 10 instructions
+    of at most 300 characters each; the API checks these limits. Cannot be combined with
+    `style_profile`; the API rejects such a request. An empty array is not sent.
 -   `filename`: the file name sent with the uploaded document, for example `'report.docx'`.
     The API detects the document format from its extension. If unspecified, the base name of
     the input file path is sent.
@@ -1500,8 +1511,9 @@ $result = $deeplClient->translateText(
 ```
 
 Translation memories are also supported for document translation. Set the
-`translation_memory` (and optionally `translation_memory_threshold`) option
-on `translateDocument()` (or `translateDocumentUpload()`):
+`translation_memory` option, or `translation_memory_ids` for up to 5 translation
+memories (and optionally `translation_memory_threshold`), on `translateDocument()`
+(or `translateDocumentUpload()`):
 
 ```php
 $deeplClient->translateDocument(
@@ -1510,7 +1522,7 @@ $deeplClient->translateDocument(
     'de',
     'en-US',
     [
-        'translation_memory' => 'tm-example-id-0001',
+        'translation_memory_ids' => ['tm-example-id-0001', 'tm-example-id-0002'],
         'translation_memory_threshold' => 80,
     ]
 );

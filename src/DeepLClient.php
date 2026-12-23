@@ -343,15 +343,28 @@ class DeepLClient
         if (isset($options[TranslateDocumentOptions::ENABLE_WATERMARK])) {
             $params['enable_watermark'] = $options[TranslateDocumentOptions::ENABLE_WATERMARK] ? 'true' : 'false';
         }
-        $this->appendStyleRuleAndTranslationMemoryOptions($params, $options);
+        $tmIds = $options[TranslateDocumentOptions::TRANSLATION_MEMORY_IDS] ?? null;
+        $this->appendStyleRuleAndTranslationMemoryOptions(
+            $params,
+            $options,
+            isset($tmIds) ? (is_array($tmIds) ? $tmIds : [$tmIds]) : []
+        );
+        $customInstructions = $options[TranslateDocumentOptions::CUSTOM_INSTRUCTIONS] ?? null;
+        if (isset($customInstructions) && $customInstructions !== []) {
+            // A JSON array, not comma-joined: an instruction can contain a comma
+            $params['custom_instructions'] = ClientUtils::encodeJson(array_values((array)$customInstructions));
+        }
         // The document request body is sent as multipart/form-data, where every field must be a
         // string. Unlike the JSON-encoded text request, the threshold must therefore be
-        // stringified, and glossary_ids must be sent as a comma-separated string.
+        // stringified, and glossary_ids and translation_memory_ids sent as comma-separated strings.
         if (isset($params['translation_memory_threshold'])) {
             $params['translation_memory_threshold'] = (string)$params['translation_memory_threshold'];
         }
         if (isset($params['glossary_ids'])) {
             $params['glossary_ids'] = implode(',', $params['glossary_ids']);
+        }
+        if (isset($params['translation_memory_ids'])) {
+            $params['translation_memory_ids'] = implode(',', $params['translation_memory_ids']);
         }
 
         $this->applyExtraBodyParameters(
@@ -953,11 +966,17 @@ class DeepLClient
      * helper is used by both the text and document request builders.
      * @param array $params Parameters for HTTP request.
      * @param array|null $options Options for the translate request.
+     * @param array|null $translationMemoryIds Translation memories (IDs or TranslationMemoryInfo) of the document
+     *     option TRANSLATION_MEMORY_IDS, an empty array if unset; null for text translation, which has no such
+     *     option. A non-empty list is added as an array of IDs and also satisfies the threshold's requirement.
      * @throws DeepLException
      * @throws \InvalidArgumentException If an ID is empty or an object has none.
      */
-    private function appendStyleRuleAndTranslationMemoryOptions(array &$params, ?array $options): void
-    {
+    private function appendStyleRuleAndTranslationMemoryOptions(
+        array &$params,
+        ?array $options,
+        ?array $translationMemoryIds = null
+    ): void {
         if ($options === null) {
             return;
         }
@@ -973,9 +992,18 @@ class DeepLClient
         if (isset($tm)) {
             $params['translation_memory_id'] = TranslationMemoryInfo::getTranslationMemoryId($tm);
         }
+        if (!empty($translationMemoryIds)) {
+            $params['translation_memory_ids'] = array_values(array_map(function ($translationMemory) {
+                return TranslationMemoryInfo::getTranslationMemoryId($translationMemory);
+            }, $translationMemoryIds));
+        }
         if (isset($options[TranslateTextOptions::TRANSLATION_MEMORY_THRESHOLD])) {
-            if (!isset($tm)) {
-                throw new \InvalidArgumentException('translation_memory_threshold requires translation_memory');
+            if (!isset($tm) && empty($translationMemoryIds)) {
+                throw new \InvalidArgumentException(
+                    $translationMemoryIds === null
+                        ? 'translation_memory_threshold requires translation_memory'
+                        : 'translation_memory_threshold requires translation_memory or translation_memory_ids'
+                );
             }
             $threshold = $options[TranslateTextOptions::TRANSLATION_MEMORY_THRESHOLD];
             if ($threshold < 0 || $threshold > 100) {

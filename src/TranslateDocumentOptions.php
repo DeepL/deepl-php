@@ -74,10 +74,27 @@ final class TranslateDocumentOptions
      */
     public const TRANSLATION_MEMORY = 'translation_memory';
 
+    /** Set to an array of up to 5 translation memories to use for the translation. Each element can be a string
+     *  containing a translation memory ID or a TranslationMemoryInfo as returned by listTranslationMemories.
+     *  Each segment is compared against all of them and the best match is applied; the order of the list does not
+     *  set a priority. The API leaves out translation memories it cannot use, without an error. Cannot be combined
+     *  with TRANSLATION_MEMORY or STYLE_PROFILE; the API rejects such a request. An empty array is not sent.
+     *  @see \DeepL\DeepLClient::listTranslationMemories()
+     */
+    public const TRANSLATION_MEMORY_IDS = 'translation_memory_ids';
+
     /** Set to an integer between 0 and 100 to control the minimum matching percentage
-     *  for translation memory matches. Requires TRANSLATION_MEMORY. We recommend a minimum threshold of 75%.
+     *  for translation memory matches. Requires TRANSLATION_MEMORY or a non-empty TRANSLATION_MEMORY_IDS, and
+     *  applies to every translation memory listed. We recommend a minimum threshold of 75%.
      */
     public const TRANSLATION_MEMORY_THRESHOLD = 'translation_memory_threshold';
+
+    /** Set to an array of strings containing instructions to customize the translation behavior, for example
+     *  ['Use a friendly, diplomatic tone']. Up to 10 instructions with at most 300 characters each; the API checks
+     *  these limits. Cannot be combined with STYLE_PROFILE; the API rejects such a request.
+     *  An empty array is not sent.
+     */
+    public const CUSTOM_INSTRUCTIONS = 'custom_instructions';
 
     /** Dictionary of extra parameters to pass in the body of the HTTP request.
      * Can be used to access beta features, override built-in parameters, or for testing purposes.
