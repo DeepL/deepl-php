@@ -57,7 +57,7 @@ abstract class RealApiTestCase extends TestCase
             }
             self::$runId = gmdate('YmdHi') . '-' . $random;
         }
-        return 'sdktest-php-' . self::$runId . '-' . $label;
+        return QuotaRetry::NAME_PREFIX . self::$runId . '-' . $label;
     }
 
     /**

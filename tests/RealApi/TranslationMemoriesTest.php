@@ -25,7 +25,15 @@ class TranslationMemoriesTest extends RealApiTestCase
         $name = self::uniqueName('translationMemory');
         $translationMemoryId = null;
         try {
-            $created = $client->createTranslationMemoryImport('example.tmx', strlen(self::EXAMPLE_TMX), null, $name);
+            $length = strlen(self::EXAMPLE_TMX);
+            $created = QuotaRetry::run(
+                function () use ($client, $length, $name) {
+                    return $client->createTranslationMemoryImport('example.tmx', $length, null, $name);
+                },
+                function () use ($client) {
+                    QuotaRetry::deleteStaleTranslationMemories($client);
+                }
+            );
             $this->assertNotEmpty($created->jobId);
             $this->assertNotEmpty($created->uploadUrl);
 

@@ -23,12 +23,17 @@ class ExampleDocumentsTest extends RealApiTestCase
         $name = self::uniqueName('exampleDocument');
         $exampleDocumentId = null;
         try {
-            $job = $client->importExampleDocumentFromFilepath(
-                Fixtures::tempFile('example.txt', self::EXAMPLE_TEXT),
-                [
-                    ImportExampleDocumentOptions::DISPLAY_NAME => $name,
-                    ImportExampleDocumentOptions::TIMEOUT => self::JOB_TIMEOUT,
-                ]
+            $path = Fixtures::tempFile('example.txt', self::EXAMPLE_TEXT);
+            $job = QuotaRetry::run(
+                function () use ($client, $path, $name) {
+                    return $client->importExampleDocumentFromFilepath($path, [
+                        ImportExampleDocumentOptions::DISPLAY_NAME => $name,
+                        ImportExampleDocumentOptions::TIMEOUT => self::JOB_TIMEOUT,
+                    ]);
+                },
+                function () use ($client) {
+                    QuotaRetry::deleteStaleExampleDocuments($client);
+                }
             );
             $exampleDocumentId = $job->exampleDocumentId();
             $this->assertTrue($job->done());

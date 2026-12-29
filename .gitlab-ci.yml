@@ -161,9 +161,11 @@ test_offline_manual:
 
 # The real-API suite sends one request per endpoint to the test API, once, on the newest PHP version.
 # It has no retry: a rerun would repeat the requests.
+# The timeout leaves room for the tests that wait up to 3 minutes while the shared account's item quota is full.
 .test_real_api_base:
   stage: test
   extends: .test
+  timeout: 30m
   variables:
     PHP_VERSION: "8.5-alpine"
   image: ${DOCKER_IMAGE_PREFIX}_${PHP_VERSION}
